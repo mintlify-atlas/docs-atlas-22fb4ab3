@@ -1,0 +1,720 @@
+---
+title: Tools
+description: 26 built-in tools for LSP, AST, code search, task management, and more
+icon: wrench
+---
+
+Oh My OpenAgent provides 26 built-in tools that give agents IDE-level precision for refactoring, code search, background execution, and more. Tools are registered via factory functions and filtered based on user configuration.
+
+## Tool Categories
+
+<CardGroup cols={2}>
+  <Card title="LSP Tools (6)" icon="code">
+    IDE-precision refactoring and navigation
+  </Card>
+  <Card title="Code Search (4)" icon="magnifying-glass">
+    AST-aware search and pattern matching
+  </Card>
+  <Card title="Delegation (2)" icon="diagram-project">
+    Task delegation and agent invocation
+  </Card>
+  <Card title="Background Tasks (2)" icon="bolt">
+    Async agent execution and monitoring
+  </Card>
+  <Card title="Session History (4)" icon="clock-rotate-left">
+    Session search and analysis
+  </Card>
+  <Card title="Skills (2)" icon="star">
+    Skill loading and MCP integration
+  </Card>
+  <Card title="System (3)" icon="terminal">
+    Terminal, vision, and editing
+  </Card>
+  <Card title="Task System (4)" icon="list-check">
+    Experimental task management (alternative to todos)
+  </Card>
+</CardGroup>
+
+## LSP Tools (6)
+
+Language Server Protocol tools provide IDE-level precision:
+
+<AccordionGroup>
+  <Accordion title="lsp_goto_definition - Jump to Definition">
+    **Parameters**: `filePath`, `line`, `character`
+
+    **Purpose**: Finds where a symbol is defined
+
+    **Example**:
+    ```typescript
+    // Find where 'parseConfig' is defined
+    lsp_goto_definition(
+      filePath="src/index.ts",
+      line=42,
+      character=15  // cursor position on 'parseConfig'
+    )
+    // Returns: { file: "src/config.ts", line: 120, character: 16 }
+    ```
+
+    **Use Cases**:
+    - "Where is this function defined?"
+    - "What file declares this type?"
+    - Navigate codebase without grep
+  </Accordion>
+
+  <Accordion title="lsp_find_references - Find All Usages">
+    **Parameters**: `filePath`, `line`, `character`, `includeDeclaration`
+
+    **Purpose**: Finds all locations where a symbol is used
+
+    **Example**:
+    ```typescript
+    // Find all calls to 'parseConfig'
+    lsp_find_references(
+      filePath="src/config.ts",
+      line=120,
+      character=16,
+      includeDeclaration=false
+    )
+    // Returns: [
+    //   { file: "src/index.ts", line: 42 },
+    //   { file: "src/plugin.ts", line: 89 },
+    //   { file: "src/cli.ts", line: 23 }
+    // ]
+    ```
+
+    **Use Cases**:
+    - "What code uses this function?"
+    - "Is this type referenced anywhere?"
+    - Impact analysis before refactoring
+  </Accordion>
+
+  <Accordion title="lsp_rename - Workspace-Wide Rename">
+    **Parameters**: `filePath`, `line`, `character`, `newName`
+
+    **Purpose**: Renames symbol across entire workspace
+
+    **Example**:
+    ```typescript
+    // Rename 'parseConfig' to 'loadConfig' everywhere
+    lsp_rename(
+      filePath="src/config.ts",
+      line=120,
+      character=16,
+      newName="loadConfig"
+    )
+    // Updates:
+    // - src/config.ts: function parseConfig() → loadConfig()
+    // - src/index.ts: import { parseConfig } → { loadConfig }
+    // - All call sites: parseConfig() → loadConfig()
+    ```
+
+    **Why LSP?**: Handles imports, exports, destructuring, type references automatically.
+  </Accordion>
+
+  <Accordion title="lsp_diagnostics - Pre-Build Type Checking">
+    **Parameters**: `filePath`, `severity` (error/warning/info/hint)
+
+    **Purpose**: Gets TypeScript errors without building
+
+    **Example**:
+    ```typescript
+    // Check for errors in file
+    lsp_diagnostics(
+      filePath="src/config.ts",
+      severity="error"
+    )
+    // Returns: [
+    //   {
+    //     line: 45,
+    //     message: "Property 'model' does not exist on type 'AgentConfig'",
+    //     severity: "error"
+    //   }
+    // ]
+    ```
+
+    **Use Cases**:
+    - "Are there any type errors?"
+    - "Did my refactor break anything?"
+    - Pre-commit validation
+  </Accordion>
+
+  <Accordion title="lsp_prepare_rename - Rename Validation">
+    **Parameters**: `filePath`, `line`, `character`
+
+    **Purpose**: Checks if rename is possible at position
+
+    **Returns**: Range and current name, or error if rename not allowed
+  </Accordion>
+
+  <Accordion title="lsp_symbols - Symbol Search">
+    **Parameters**: `filePath`, `scope` (document/workspace), `query`, `limit`
+
+    **Purpose**: Searches for symbols (functions, classes, types)
+
+    **Example**:
+    ```typescript
+    // Find all functions starting with 'create'
+    lsp_symbols(
+      scope="workspace",
+      query="create",
+      limit=50
+    )
+    // Returns: [
+    //   { name: "createAgent", kind: "function", file: "src/agents.ts", line: 42 },
+    //   { name: "createHooks", kind: "function", file: "src/hooks.ts", line: 89 }
+    // ]
+    ```
+
+    **Use Cases**:
+    - "What functions exist for X?"
+    - "Where is this type defined?"
+    - Codebase navigation
+  </Accordion>
+</AccordionGroup>
+
+<Note>
+**LSP Requirement**: Tools require TypeScript LSP server running. The plugin starts one automatically if `tsconfig.json` exists.
+</Note>
+
+## Code Search Tools (4)
+
+### AST-Grep (2 tools)
+
+AST-aware code search and rewriting:
+
+<AccordionGroup>
+  <Accordion title="ast_grep_search - Pattern Search">
+    **Parameters**: `pattern`, `lang`, `paths`, `globs`, `context`
+
+    **Purpose**: Searches for code patterns using AST
+
+    **Example**:
+    ```typescript
+    // Find all function calls to 'useState'
+    ast_grep_search(
+      pattern="useState($ARG)",
+      lang="typescript",
+      paths=["src/"],
+      context=3
+    )
+    // Returns matches with 3 lines of context
+    ```
+
+    **Supported Languages** (25+): TypeScript, JavaScript, Python, Rust, Go, Java, C++, and more
+
+    **Why AST?**: Matches structure, not text. Ignores whitespace, comments, formatting.
+  </Accordion>
+
+  <Accordion title="ast_grep_replace - Pattern Rewrite">
+    **Parameters**: `pattern`, `rewrite`, `lang`, `paths`, `globs`, `dryRun`
+
+    **Purpose**: Rewrites code patterns across files
+
+    **Example**:
+    ```typescript
+    // Convert all console.log to logger.info
+    ast_grep_replace(
+      pattern="console.log($MSG)",
+      rewrite="logger.info($MSG)",
+      lang="typescript",
+      paths=["src/"],
+      dryRun=true  // Preview changes first
+    )
+    ```
+
+    **Use Cases**:
+    - API migration (old API → new API)
+    - Refactoring patterns
+    - Bulk renames
+  </Accordion>
+</AccordionGroup>
+
+### Text Search (2 tools)
+
+<AccordionGroup>
+  <Accordion title="grep - Content Search">
+    **Parameters**: `pattern`, `path`, `include`
+
+    **Purpose**: Fast regex search in file contents
+
+    **Example**:
+    ```typescript
+    // Find all TODO comments
+    grep(
+      pattern="TODO|FIXME",
+      path="src/",
+      include="*.ts"
+    )
+    ```
+
+    **Limits**: 60s timeout, 10MB output limit
+  </Accordion>
+
+  <Accordion title="glob - File Pattern Search">
+    **Parameters**: `pattern`, `path`
+
+    **Purpose**: Fast file name pattern matching
+
+    **Example**:
+    ```typescript
+    // Find all test files
+    glob(
+      pattern="**/*.test.ts",
+      path="src/"
+    )
+    ```
+
+    **Limits**: 60s timeout, 100 file limit
+  </Accordion>
+</AccordionGroup>
+
+## Delegation Tools (2)
+
+### task - Category Delegation
+
+**Parameters**: `description`, `prompt`, `category`, `subagent_type`, `run_in_background`, `session_id`, `load_skills`, `command`
+
+**Purpose**: Delegates work to specialized agents via categories
+
+**Examples**:
+
+<CodeGroup>
+```typescript Category-Based
+task(
+  description="Implement dark mode toggle",
+  category="visual-engineering",
+  prompt="Add dark mode toggle to header. Use existing design tokens.",
+  load_skills=["frontend-ui-ux"],
+  run_in_background=false
+)
+```
+
+```typescript Direct Agent
+task(
+  description="Debug authentication flow",
+  subagent_type="oracle",
+  prompt="Why does login fail on mobile but work on desktop?",
+  run_in_background=true
+)
+```
+
+```typescript Resume Session
+task(
+  session_id="abc123",
+  prompt="Continue implementing the feature"
+)
+```
+</CodeGroup>
+
+**8 Built-in Categories**: visual-engineering, ultrabrain, deep, artistry, quick, unspecified-low, unspecified-high, writing
+
+### call_omo_agent - Direct Agent Invocation
+
+**Parameters**: `description`, `prompt`, `subagent_type`, `run_in_background`, `session_id`
+
+**Purpose**: Directly invokes specific agent (no category)
+
+**Example**:
+```typescript
+call_omo_agent(
+  description="Explore auth system",
+  subagent_type="explore",
+  prompt="Find all authentication-related code and summarize the flow",
+  run_in_background=true
+)
+```
+
+**Difference from `task`**: No category resolution—direct agent selection.
+
+## Background Task Tools (2)
+
+<AccordionGroup>
+  <Accordion title="background_output - Poll Results">
+    **Parameters**: `task_id`, `block`, `timeout`, `full_session`, `include_thinking`, `message_limit`, `since_message_id`, `thinking_max_chars`
+
+    **Purpose**: Retrieves background agent output
+
+    **Example**:
+    ```typescript
+    // Non-blocking poll
+    const status = background_output(task_id="abc123", block=false)
+    // { status: "running", session_id: "abc123" }
+
+    // Blocking poll (waits until done)
+    const result = background_output(task_id="abc123", block=true, timeout=60000)
+    // { status: "completed", result: "..." }
+    ```
+
+    **Options**:
+    - `block=true`: Waits until agent finishes
+    - `full_session=true`: Returns entire session history
+    - `include_thinking=true`: Includes `<thinking>` blocks
+    - `message_limit=50`: Returns last 50 messages
+  </Accordion>
+
+  <Accordion title="background_cancel - Cancel Tasks">
+    **Parameters**: `taskId`, `all`
+
+    **Purpose**: Cancels running background agents
+
+    **Example**:
+    ```typescript
+    // Cancel specific task
+    background_cancel(taskId="abc123")
+
+    // Cancel all background tasks
+    background_cancel(all=true)
+    ```
+  </Accordion>
+</AccordionGroup>
+
+## Session History Tools (4)
+
+<AccordionGroup>
+  <Accordion title="session_list - List All Sessions">
+    **Parameters**: (none)
+
+    **Purpose**: Lists all sessions (current + historical)
+
+    **Returns**: `[{ id, title, created, parent_id, status }]`
+  </Accordion>
+
+  <Accordion title="session_read - Read Session">
+    **Parameters**: `session_id`, `include_todos`, `limit`
+
+    **Purpose**: Reads session messages
+
+    **Example**:
+    ```typescript
+    session_read(
+      session_id="abc123",
+      include_todos=true,
+      limit=100
+    )
+    ```
+  </Accordion>
+
+  <Accordion title="session_search - Search Sessions">
+    **Parameters**: `query`, `session_id`, `case_sensitive`, `limit`
+
+    **Purpose**: Searches session content
+
+    **Example**:
+    ```typescript
+    // Find all sessions mentioning "authentication"
+    session_search(
+      query="authentication",
+      limit=50
+    )
+    ```
+  </Accordion>
+
+  <Accordion title="session_info - Session Metadata">
+    **Parameters**: `session_id`
+
+    **Purpose**: Gets session metadata (status, title, parent, etc.)
+  </Accordion>
+</AccordionGroup>
+
+## Skills Tools (2)
+
+<AccordionGroup>
+  <Accordion title="skill - Load Skill">
+    **Parameters**: `name`, `user_message`
+
+    **Purpose**: Loads skill instructions into context
+
+    **Example**:
+    ```typescript
+    skill(
+      name="frontend-ui-ux",
+      user_message="Implement dark mode"
+    )
+    // Injects skill content from ~/.config/opencode/skills/frontend-ui-ux/SKILL.md
+    ```
+  </Accordion>
+
+  <Accordion title="skill_mcp - Skill MCP Tool">
+    **Parameters**: `mcp_name`, `tool_name` / `resource_name` / `prompt_name`, `arguments`, `grep`
+
+    **Purpose**: Invokes skill-embedded MCP tools
+
+    **Example**:
+    ```typescript
+    // Use playwright skill's MCP
+    skill_mcp(
+      mcp_name="playwright",
+      tool_name="navigate",
+      arguments={ url: "https://example.com" }
+    )
+    ```
+  </Accordion>
+</AccordionGroup>
+
+## System Tools (3)
+
+<AccordionGroup>
+  <Accordion title="interactive_bash - Tmux Terminal">
+    **Parameters**: `tmux_command`
+
+    **Purpose**: Executes commands in persistent tmux session
+
+    **Example**:
+    ```typescript
+    // Start dev server in tmux
+    interactive_bash(tmux_command="npm run dev")
+
+    // Attach to session
+    interactive_bash(tmux_command="attach")
+    ```
+
+    **Use Cases**:
+    - REPLs (Python, Node)
+    - Debuggers (gdb, lldb)
+    - TUI apps (vim, htop)
+    - Long-running processes
+  </Accordion>
+
+  <Accordion title="look_at - Vision Tool">
+    **Parameters**: `file_path`, `image_data`, `goal`
+
+    **Purpose**: Analyzes images and PDFs
+
+    **Example**:
+    ```typescript
+    look_at(
+      file_path="design-mockup.png",
+      goal="Extract color palette and typography"
+    )
+    ```
+
+    **Spawns**: Multimodal-Looker agent (vision specialist)
+  </Accordion>
+
+  <Accordion title="edit (Hashline) - Hash-Anchored Editing">
+    **Parameters**: `file`, `edits[]`
+
+    **Purpose**: Surgical file editing with content hash validation
+
+    **Configuration**: `hashline_edit: true` in config
+
+    **Example**:
+    ```typescript
+    edit(
+      file="src/config.ts",
+      edits=[
+        {
+          line_hash="22#XJ",
+          new_content="  return 'updated';"
+        }
+      ]
+    )
+    ```
+
+    **Why hashes?**: If file changed since last read, hash mismatch rejects edit. Zero stale-line errors.
+
+    **Inspired by**: [oh-my-pi](https://github.com/can1357/oh-my-pi)
+  </Accordion>
+</AccordionGroup>
+
+## Task System Tools (4)
+
+Experimental alternative to `[TodoWrite]`:
+
+<AccordionGroup>
+  <Accordion title="task_create - Create Task">
+    **Parameters**: `subject`, `description`, `blockedBy`, `blocks`, `metadata`, `parentID`
+
+    **Purpose**: Creates structured task with dependencies
+
+    **Example**:
+    ```typescript
+    task_create(
+      subject="Implement dark mode",
+      description="Add dark mode toggle to header",
+      blocks=["task-123"],  // Blocks task-123
+      metadata={ priority: "high" }
+    )
+    ```
+  </Accordion>
+
+  <Accordion title="task_list - List Tasks">
+    **Purpose**: Lists all tasks with status
+  </Accordion>
+
+  <Accordion title="task_get - Get Task">
+    **Parameters**: `id`
+
+    **Purpose**: Gets single task details
+  </Accordion>
+
+  <Accordion title="task_update - Update Task">
+    **Parameters**: `id`, `subject`, `description`, `status`, `addBlocks`, `addBlockedBy`, `owner`, `metadata`
+
+    **Purpose**: Updates task fields
+
+    **Example**:
+    ```typescript
+    task_update(
+      id="task-123",
+      status="completed"
+    )
+    ```
+  </Accordion>
+</AccordionGroup>
+
+**Activation**: Set `experimental.task_system: true` in config.
+
+## Tool Registry
+
+Tools are registered in `src/plugin/tool-registry.ts`:
+
+```typescript title="src/plugin/tool-registry.ts"
+export function createToolRegistry(args: {
+  ctx: PluginContext
+  pluginConfig: OhMyOpenCodeConfig
+  managers: Managers
+  skillContext: SkillContext
+  availableCategories: AvailableCategory[]
+}): ToolRegistryResult {
+  const allTools: Record<string, ToolDefinition> = {
+    // Built-in tools (read, write, glob, grep, etc.)
+    ...builtinTools,
+    
+    // LSP tools
+    lsp_goto_definition,
+    lsp_find_references,
+    lsp_rename,
+    lsp_diagnostics,
+    lsp_prepare_rename,
+    lsp_symbols,
+    
+    // AST-Grep
+    ...createAstGrepTools(ctx),
+    
+    // Delegation
+    task: createDelegateTask({ ... }),
+    call_omo_agent: createCallOmoAgent({ ... }),
+    
+    // Background
+    ...createBackgroundTools(managers.backgroundManager, ctx.client),
+    
+    // Skills
+    skill: createSkillTool({ ... }),
+    skill_mcp: createSkillMcpTool({ ... }),
+    
+    // System
+    interactive_bash,
+    look_at: createLookAt(ctx),
+    
+    // Task system (conditional)
+    ...taskToolsRecord,
+    
+    // Hashline edit (conditional)
+    ...hashlineToolsRecord,
+  }
+
+  // Filter disabled tools
+  const filteredTools = filterDisabledTools(allTools, pluginConfig.disabled_tools)
+
+  return { filteredTools, taskSystemEnabled }
+}
+```
+
+## Creating Custom Tools
+
+Create a new tool:
+
+<Steps>
+  <Step title="Create Tool Directory">
+    ```bash
+    mkdir -p src/tools/my-tool
+    ```
+  </Step>
+
+  <Step title="Define Tool Interface">
+    ```typescript title="src/tools/my-tool/types.ts"
+    export interface MyToolArgs {
+      input: string
+      options?: {
+        verbose?: boolean
+      }
+    }
+    ```
+  </Step>
+
+  <Step title="Implement Tool">
+    ```typescript title="src/tools/my-tool/tools.ts"
+    import type { ToolDefinition } from "@opencode-ai/plugin"
+    import type { MyToolArgs } from "./types"
+
+    export function createMyTool(): ToolDefinition {
+      return {
+        name: "my_tool",
+        description: "Does something useful",
+        input_schema: {
+          type: "object",
+          properties: {
+            input: { type: "string", description: "Input value" },
+            options: {
+              type: "object",
+              properties: {
+                verbose: { type: "boolean" }
+              }
+            }
+          },
+          required: ["input"]
+        },
+        execute: async (args: MyToolArgs) => {
+          // Implement tool logic
+          return { result: `Processed: ${args.input}` }
+        }
+      }
+    }
+    ```
+  </Step>
+
+  <Step title="Export from Barrel">
+    ```typescript title="src/tools/my-tool/index.ts"
+    export { createMyTool } from "./tools"
+    export type { MyToolArgs } from "./types"
+    ```
+  </Step>
+
+  <Step title="Register in Tool Registry">
+    ```typescript title="src/plugin/tool-registry.ts"
+    import { createMyTool } from "../tools/my-tool"
+
+    const allTools: Record<string, ToolDefinition> = {
+      // ... existing tools
+      my_tool: createMyTool(),
+    }
+    ```
+  </Step>
+</Steps>
+
+## Disabling Tools
+
+Disable tools in config:
+
+```jsonc title=".opencode/oh-my-opencode.jsonc"
+{
+  "disabled_tools": [
+    "lsp_rename",         // Too risky for some codebases
+    "ast_grep_replace",   // Prefer manual rewrites
+    "background_cancel"   // Prevent accidental cancels
+  ]
+}
+```
+
+## Next Steps
+
+<CardGroup cols={2}>
+  <Card title="Hooks System" icon="link" href="/concepts/hooks">
+    Learn how hooks enhance tool behavior
+  </Card>
+  <Card title="Configuration" icon="gear" href="/reference/configuration">
+    Configure tool behavior and permissions
+  </Card>
+</CardGroup>

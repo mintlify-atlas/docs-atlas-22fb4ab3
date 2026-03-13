@@ -1,0 +1,525 @@
+---
+title: "MCP Integration"
+description: "Integrate Model Context Protocol servers for extended capabilities"
+---
+
+## Overview
+
+Oh My OpenAgent supports [Model Context Protocol (MCP)](https://modelcontextprotocol.io/) through a 3-tier system:
+
+1. **Built-in MCPs** - Always available (websearch, context7, grep_app)
+2. **Claude Code MCPs** - From `.mcp.json` (environment variable expansion)
+3. **Skill-embedded MCPs** - Loaded on-demand with skills
+
+MCP servers provide tools, prompts, and resources to agents.
+
+## 3-Tier MCP System
+
+<CardGroup cols={3}>
+  <Card title="Built-in" icon="circle-check">
+    Always loaded
+    
+    Remote HTTP servers
+  </Card>
+  <Card title="Claude Code" icon="code">
+    From `.mcp.json`
+    
+    Stdio or HTTP
+  </Card>
+  <Card title="Skill-embedded" icon="star">
+    On-demand
+    
+    Stdio servers
+  </Card>
+</CardGroup>
+
+## Built-in MCPs
+
+Three built-in MCP servers are always available:
+
+### websearch
+
+Web search via Exa or Tavily:
+
+```jsonc .opencode/oh-my-opencode.jsonc
+{
+  "mcp": {
+    "websearch": {
+      "provider": "exa",  // "exa" or "tavily"
+      "exa_api_key": "${EXA_API_KEY}",
+      "tavily_api_key": "${TAVILY_API_KEY}"
+    }
+  }
+}
+```
+
+**Tools provided:**
+- `exa_search` - Search the web
+- `exa_find_similar` - Find similar pages
+- `exa_get_contents` - Get page contents
+
+**Setup:**
+
+```bash
+export EXA_API_KEY="your-key"
+# Or in .opencode/oh-my-opencode.jsonc
+```
+
+Get an API key: [exa.ai](https://exa.ai) or [tavily.com](https://tavily.com)
+
+### context7
+
+Official documentation search:
+
+```jsonc
+{
+  "mcp": {
+    "context7": {
+      "enabled": true
+    }
+  }
+}
+```
+
+**Tools provided:**
+- `context7_search` - Search official docs
+
+**What it searches:**
+- npm packages
+- Python packages (PyPI)
+- Framework docs (React, Next.js, etc.)
+- Language docs (Python, TypeScript, etc.)
+
+### grep_app
+
+GitHub code search:
+
+```jsonc
+{
+  "mcp": {
+    "grep_app": {
+      "enabled": true
+    }
+  }
+}
+```
+
+**Tools provided:**
+- `grep_app_search` - Search GitHub repositories
+
+**Usage:**
+
+```bash
+Search GitHub for "hashline edit implementation"
+# Agent uses grep_app_search
+```
+
+## Claude Code MCPs
+
+Oh My OpenAgent loads MCPs from `.mcp.json` (Claude Code format):
+
+```json .mcp.json
+{
+  "mcpServers": {
+    "filesystem": {
+      "command": "npx",
+      "args": ["-y", "@modelcontextprotocol/server-filesystem", "/home/user/projects"]
+    },
+    "github": {
+      "command": "npx",
+      "args": ["-y", "@modelcontextprotocol/server-github"],
+      "env": {
+        "GITHUB_PERSONAL_ACCESS_TOKEN": "${GITHUB_TOKEN}"
+      }
+    }
+  }
+}
+```
+
+**Environment variable expansion:**
+
+Oh My OpenAgent expands `${VAR}` placeholders:
+
+```json
+"env": {
+  "API_KEY": "${MY_API_KEY}",
+  "DATABASE_URL": "${DB_URL}"
+}
+```
+
+<Info>
+See [Claude Code MCP documentation](https://code.claude.com/docs/mcp) for more examples.
+</Info>
+
+## Skill-Embedded MCPs
+
+Skills can embed MCP servers that load on-demand:
+
+```markdown .opencode/skills/github/SKILL.md
+# GitHub Skill
+
+Interact with GitHub repositories.
+
+## MCP Servers
+
+```yaml
+mcp:
+  github:
+    command: npx
+    args:
+      - "-y"
+      - "@modelcontextprotocol/server-github"
+    env:
+      GITHUB_PERSONAL_ACCESS_TOKEN: ${GITHUB_TOKEN}
+```
+```
+
+**What happens:**
+1. Agent loads `github` skill
+2. MCP server starts automatically
+3. Agent gets GitHub tools
+4. Server shuts down when skill unloads
+
+**Benefits:**
+- Context stays lean (servers only when needed)
+- Skill-specific tools
+- Automatic lifecycle management
+
+<Note>
+See [Custom Skills](/guides/custom-skills) for skill creation details.
+</Note>
+
+## MCP Server Examples
+
+### PostgreSQL
+
+```json .mcp.json
+{
+  "mcpServers": {
+    "postgres": {
+      "command": "npx",
+      "args": ["-y", "@modelcontextprotocol/server-postgres"],
+      "env": {
+        "POSTGRES_URL": "${DATABASE_URL}"
+      }
+    }
+  }
+}
+```
+
+**Tools:** `postgres_query`, `postgres_list_tables`, `postgres_describe_table`
+
+### Slack
+
+```json .mcp.json
+{
+  "mcpServers": {
+    "slack": {
+      "command": "npx",
+      "args": ["-y", "@modelcontextprotocol/server-slack"],
+      "env": {
+        "SLACK_BOT_TOKEN": "${SLACK_BOT_TOKEN}",
+        "SLACK_TEAM_ID": "${SLACK_TEAM_ID}"
+      }
+    }
+  }
+}
+```
+
+**Tools:** `slack_list_channels`, `slack_post_message`, `slack_reply_to_thread`
+
+### Filesystem
+
+```json .mcp.json
+{
+  "mcpServers": {
+    "filesystem": {
+      "command": "npx",
+      "args": [
+        "-y",
+        "@modelcontextprotocol/server-filesystem",
+        "/home/user/documents",
+        "/home/user/projects"
+      ]
+    }
+  }
+}
+```
+
+**Tools:** `read_file`, `write_file`, `list_directory`, `search_files`
+
+### Custom Server
+
+```json .mcp.json
+{
+  "mcpServers": {
+    "my-api": {
+      "command": "node",
+      "args": ["/path/to/my-mcp-server.js"],
+      "env": {
+        "API_KEY": "${MY_API_KEY}",
+        "API_URL": "https://api.example.com"
+      }
+    }
+  }
+}
+```
+
+## OAuth Setup
+
+Some MCP servers require OAuth authentication:
+
+```bash
+oh-my-opencode mcp-oauth login github
+# Opens browser for OAuth flow
+# Stores tokens securely
+```
+
+See [oh-my-opencode mcp-oauth](/cli/mcp-oauth) for details.
+
+## Configuration
+
+### Disable Built-in MCPs
+
+```jsonc .opencode/oh-my-opencode.jsonc
+{
+  "disabled_mcps": ["grep_app", "context7"]
+}
+```
+
+### Remote HTTP MCPs
+
+Built-in MCPs use HTTP (not stdio):
+
+```typescript
+// From src/mcp/
+const websearchMcp = {
+  name: "websearch",
+  type: "http",
+  url: "https://exa-mcp.example.com",
+  headers: {
+    "Authorization": `Bearer ${apiKey}`
+  }
+}
+```
+
+### stdio MCPs
+
+Claude Code and skill-embedded MCPs use stdio:
+
+```json
+{
+  "command": "npx",
+  "args": ["-y", "@modelcontextprotocol/server-github"]
+}
+```
+
+Server communicates via stdin/stdout (JSON-RPC).
+
+## Available MCP Servers
+
+Official Model Context Protocol servers:
+
+<CardGroup cols={2}>
+  <Card title="@modelcontextprotocol/server-github" icon="github">
+    GitHub API integration
+  </Card>
+  <Card title="@modelcontextprotocol/server-slack" icon="slack">
+    Slack messaging
+  </Card>
+  <Card title="@modelcontextprotocol/server-postgres" icon="database">
+    PostgreSQL queries
+  </Card>
+  <Card title="@modelcontextprotocol/server-filesystem" icon="folder">
+    Filesystem access
+  </Card>
+  <Card title="@modelcontextprotocol/server-google-drive" icon="google">
+    Google Drive files
+  </Card>
+  <Card title="@modelcontextprotocol/server-puppeteer" icon="chrome">
+    Browser automation
+  </Card>
+</CardGroup>
+
+See [awesome-mcp-servers](https://github.com/punkpeye/awesome-mcp-servers) for community servers.
+
+## Creating an MCP Server
+
+MCP servers are Node.js programs that implement the protocol:
+
+```typescript my-mcp-server.ts
+import { Server } from "@modelcontextprotocol/sdk/server/index.js"
+import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js"
+
+const server = new Server(
+  {
+    name: "my-server",
+    version: "1.0.0",
+  },
+  {
+    capabilities: {
+      tools: {},
+    },
+  }
+)
+
+// Register tools
+server.setRequestHandler("tools/list", async () => ({
+  tools: [
+    {
+      name: "my_tool",
+      description: "Does something",
+      inputSchema: {
+        type: "object",
+        properties: {
+          param: { type: "string" },
+        },
+      },
+    },
+  ],
+}))
+
+server.setRequestHandler("tools/call", async (request) => {
+  const { name, arguments: args } = request.params
+  if (name === "my_tool") {
+    return {
+      content: [
+        {
+          type: "text",
+          text: `Result: ${args.param}`,
+        },
+      ],
+    }
+  }
+})
+
+const transport = new StdioServerTransport()
+await server.connect(transport)
+```
+
+Use it:
+
+```json .mcp.json
+{
+  "mcpServers": {
+    "my-server": {
+      "command": "node",
+      "args": ["my-mcp-server.js"]
+    }
+  }
+}
+```
+
+<Info>
+See [Model Context Protocol documentation](https://modelcontextprotocol.io/docs) for protocol details.
+</Info>
+
+## Troubleshooting
+
+<Accordion title="MCP server not starting">
+  **Cause**: Command not found or missing dependencies
+  
+  **Check logs**:
+  ```bash
+  tail -f /tmp/oh-my-opencode.log
+  ```
+  
+  **Verify command**:
+  ```bash
+  which npx  # Should print path
+  npx -y @modelcontextprotocol/server-github  # Test manually
+  ```
+</Accordion>
+
+<Accordion title="Environment variables not set">
+  **Cause**: Variable not exported or wrong name
+  
+  **Check**:
+  ```bash
+  echo $GITHUB_TOKEN
+  ```
+  
+  **Fix**: Export in shell or set in config:
+  ```jsonc
+  {
+    "mcp": {
+      "websearch": {
+        "exa_api_key": "hardcoded-key"  // Not recommended
+      }
+    }
+  }
+  ```
+</Accordion>
+
+<Accordion title="Tools not available">
+  **Cause**: Server started but tools not registered
+  
+  **Check**: Run `oh-my-opencode doctor`
+  
+  **Verify**: Check tool list in session:
+  ```bash
+  /tools
+  # Should show MCP tools
+  ```
+</Accordion>
+
+<Accordion title="OAuth flow fails">
+  **Cause**: Redirect URI mismatch or scope issues
+  
+  **Retry**:
+  ```bash
+  oh-my-opencode mcp-oauth logout github
+  oh-my-opencode mcp-oauth login github
+  ```
+  
+  See [oh-my-opencode mcp-oauth](/cli/mcp-oauth) for troubleshooting.
+</Accordion>
+
+## Best Practices
+
+<CardGroup cols={2}>
+  <Card title="Skill-embedded MCPs" icon="star">
+    Prefer skill-embedded MCPs for domain-specific tools
+    
+    Keeps context lean when not needed
+  </Card>
+  
+  <Card title="Environment Variables" icon="key">
+    Never hardcode API keys
+    
+    Use `${VAR}` expansion
+  </Card>
+  
+  <Card title="Test Manually" icon="terminal">
+    Test MCP servers outside Oh My OpenAgent first:
+    
+    ```bash
+    npx -y @modelcontextprotocol/server-github
+    ```
+  </Card>
+  
+  <Card title="Disable Unused" icon="circle-xmark">
+    Disable MCPs you don't need:
+    
+    ```jsonc
+    { "disabled_mcps": ["grep_app"] }
+    ```
+  </Card>
+</CardGroup>
+
+## Next Steps
+
+<CardGroup cols={2}>
+  <Card title="Custom Skills" icon="star" href="/guides/custom-skills">
+    Embed MCPs in skills
+  </Card>
+  <Card title="MCP OAuth" icon="lock" href="/cli/mcp-oauth">
+    Set up OAuth for MCPs
+  </Card>
+  <Card title="Configuration" icon="gear" href="/api/config/mcps">
+    MCP configuration reference
+  </Card>
+  <Card title="Built-in MCPs" icon="plug" href="/concepts/tools">
+    Learn about websearch, context7, grep_app
+  </Card>
+</CardGroup>

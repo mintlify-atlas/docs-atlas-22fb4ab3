@@ -1,0 +1,294 @@
+---
+title: Configuration Schema
+description: Complete OhMyOpenCodeConfig schema with all configuration options
+---
+
+## Overview
+
+Oh My OpenAgent uses a multi-level configuration system with automatic merging and validation via Zod v4 schemas.
+
+## Configuration Hierarchy
+
+Configurations are loaded and merged in this order:
+
+1. **User-level**: `~/.config/opencode/oh-my-opencode.jsonc`
+2. **Project-level**: `.opencode/oh-my-opencode.jsonc`
+3. **Defaults**: Built-in plugin defaults
+
+### Merge Behavior
+
+<Accordion title="Deep Merge Fields">
+  These fields are recursively merged:
+  - `agents` - Agent override configurations
+  - `categories` - Category definitions
+  - `claude_code` - Claude Code compatibility settings
+</Accordion>
+
+<Accordion title="Set Union Fields">
+  These arrays are concatenated and deduplicated:
+  - `disabled_agents`
+  - `disabled_mcps`
+  - `disabled_skills`
+  - `disabled_hooks`
+  - `disabled_commands`
+  - `disabled_tools`
+</Accordion>
+
+<Accordion title="Override Fields">
+  All other fields: project/user values completely replace defaults
+</Accordion>
+
+## Root Schema Fields
+
+<ParamField path="$schema" type="string" optional>
+  JSON schema URL for editor autocomplete
+</ParamField>
+
+<ParamField path="new_task_system_enabled" type="boolean" default="false">
+  Enable experimental task system
+</ParamField>
+
+<ParamField path="default_run_agent" type="string" optional>
+  Default agent name for `oh-my-opencode run` command. Can also set via `OPENCODE_DEFAULT_AGENT` env var.
+</ParamField>
+
+<ParamField path="disabled_mcps" type="string[]" optional>
+  Disable built-in MCPs by name: `["websearch", "context7", "grep_app"]`
+</ParamField>
+
+<ParamField path="disabled_agents" type="string[]" optional>
+  Disable agents by name (case-insensitive)
+</ParamField>
+
+<ParamField path="disabled_skills" type="string[]" optional>
+  Disable built-in skills: `["playwright", "agent-browser", "dev-browser", "frontend-ui-ux", "git-master"]`
+</ParamField>
+
+<ParamField path="disabled_hooks" type="string[]" optional>
+  Disable specific lifecycle hooks (46 available)
+</ParamField>
+
+<ParamField path="disabled_commands" type="string[]" optional>
+  Disable built-in slash commands
+</ParamField>
+
+<ParamField path="disabled_tools" type="string[]" optional>
+  Disable specific tools by name (e.g., `["todowrite", "todoread"]`)
+</ParamField>
+
+<ParamField path="hashline_edit" type="boolean" default="false">
+  Enable hashline_edit tool/hook integrations
+</ParamField>
+
+<ParamField path="model_fallback" type="boolean" default="false">
+  Enable automatic model switching on API errors
+</ParamField>
+
+<ParamField path="agents" type="AgentOverrides" optional>
+  Agent-specific configuration overrides. See [Agent Configuration](/api/config/agents).
+</ParamField>
+
+<ParamField path="categories" type="CategoriesConfig" optional>
+  Custom category definitions. See [Category Configuration](/api/config/categories).
+</ParamField>
+
+<ParamField path="claude_code" type="ClaudeCodeConfig" optional>
+  Claude Code compatibility settings
+</ParamField>
+
+<ParamField path="sisyphus_agent" type="SisyphusAgentConfig" optional>
+  Sisyphus agent-specific configuration
+</ParamField>
+
+<ParamField path="comment_checker" type="CommentCheckerConfig" optional>
+  AI comment detection configuration
+</ParamField>
+
+<ParamField path="experimental" type="ExperimentalConfig" optional>
+  Experimental feature flags (e.g., `plugin_load_timeout_ms` min 1000)
+</ParamField>
+
+<ParamField path="auto_update" type="boolean" optional>
+  Enable automatic plugin updates
+</ParamField>
+
+<ParamField path="skills" type="SkillsConfig" optional>
+  Skill system configuration (sources, paths, recursive loading)
+</ParamField>
+
+<ParamField path="ralph_loop" type="RalphLoopConfig" optional>
+  Ralph loop configuration
+</ParamField>
+
+<ParamField path="runtime_fallback" type="boolean | RuntimeFallbackConfig" optional>
+  Runtime fallback configuration. Set to `false` to disable, or use object:
+  ```json
+  { "enabled": true, "retry_on_errors": [400, 429], "timeout_seconds": 30 }
+  ```
+</ParamField>
+
+<ParamField path="background_task" type="BackgroundTaskConfig" optional>
+  Concurrency limits per model/provider (default: 5 concurrent per model)
+</ParamField>
+
+<ParamField path="notification" type="NotificationConfig" optional>
+  OS notification settings
+</ParamField>
+
+<ParamField path="babysitting" type="BabysittingConfig" optional>
+  Unstable agent monitoring configuration
+</ParamField>
+
+<ParamField path="git_master" type="GitMasterConfig" optional>
+  Git integration settings. `commit_footer` can be boolean or custom string.
+</ParamField>
+
+<ParamField path="browser_automation_engine" type="BrowserAutomationConfig" optional>
+  Browser provider: `"playwright"` | `"agent-browser"` | `"playwright-cli"`
+</ParamField>
+
+<ParamField path="websearch" type="WebsearchConfig" optional>
+  Websearch MCP provider configuration:
+  ```json
+  { "provider": "exa" | "tavily" }
+  ```
+  Requires `EXA_API_KEY` or `TAVILY_API_KEY` environment variable.
+</ParamField>
+
+<ParamField path="tmux" type="TmuxConfig" optional>
+  Tmux integration configuration with layout settings
+</ParamField>
+
+<ParamField path="sisyphus" type="SisyphusConfig" optional>
+  Sisyphus task system configuration
+</ParamField>
+
+<ParamField path="start_work" type="StartWorkConfig" optional>
+  Start work configuration (e.g., `auto_commit`)
+</ParamField>
+
+<ParamField path="_migrations" type="string[]" optional>
+  Internal: Migration history to prevent re-applying migrations
+</ParamField>
+
+## Complete Example
+
+<CodeGroup>
+```json User Config (~/.config/opencode/oh-my-opencode.jsonc)
+{
+  "$schema": "https://oh-my-opencode.dev/schema.json",
+  "agents": {
+    "sisyphus": {
+      "temperature": 0.2,
+      "skills": ["git-master"]
+    },
+    "hephaestus": {
+      "category": "ultrabrain",
+      "temperature": 0.1
+    }
+  },
+  "categories": {
+    "quick": {
+      "model": "anthropic/claude-haiku-4-5",
+      "temperature": 0.0
+    }
+  },
+  "disabled_mcps": ["grep_app"],
+  "disabled_agents": ["explore"],
+  "model_fallback": true,
+  "websearch": {
+    "provider": "exa"
+  }
+}
+```
+
+```json Project Config (.opencode/oh-my-opencode.jsonc)
+{
+  "agents": {
+    "sisyphus": {
+      "prompt_append": "file://./docs/project-context.md",
+      "skills": ["frontend-ui-ux"]
+    }
+  },
+  "categories": {
+    "visual-engineering": {
+      "model": "google/gemini-3.1-pro",
+      "variant": "high",
+      "temperature": 0.15
+    }
+  },
+  "git_master": {
+    "commit_footer": "Co-authored-by: AI <ai@example.com>"
+  }
+}
+```
+
+```json Merged Result
+{
+  // agents: deep merged recursively
+  "agents": {
+    "sisyphus": {
+      "temperature": 0.2,
+      "skills": ["frontend-ui-ux"],  // project overrides user
+      "prompt_append": "file://./docs/project-context.md"
+    },
+    "hephaestus": {
+      "category": "ultrabrain",
+      "temperature": 0.1
+    }
+  },
+  // categories: deep merged recursively
+  "categories": {
+    "quick": {
+      "model": "anthropic/claude-haiku-4-5",
+      "temperature": 0.0
+    },
+    "visual-engineering": {
+      "model": "google/gemini-3.1-pro",
+      "variant": "high",
+      "temperature": 0.15
+    }
+  },
+  // disabled_*: Set union (deduplicated)
+  "disabled_mcps": ["grep_app"],
+  "disabled_agents": ["explore"],
+  // Other fields: project overrides user
+  "model_fallback": true,
+  "websearch": { "provider": "exa" },
+  "git_master": { "commit_footer": "Co-authored-by: AI <ai@example.com>" }
+}
+```
+</CodeGroup>
+
+## Validation
+
+All configuration is validated using Zod v4 schemas. Invalid sections are skipped with warnings logged to `/tmp/oh-my-opencode.log`.
+
+### Partial Config Loading
+
+If validation fails:
+1. Plugin attempts to load valid sections only
+2. Invalid sections are logged with specific error messages
+3. Omitted fields use plugin defaults
+4. Config continues loading (partial success)
+
+## Configuration Files
+
+The plugin supports both `.json` and `.jsonc` (JSON with Comments) formats. The loader automatically detects and prefers `.jsonc` over `.json`.
+
+### File Resolution Order
+
+1. Check for `.jsonc` (preferred)
+2. Fall back to `.json`
+3. Use defaults if neither exists
+
+## Migration System
+
+The plugin automatically migrates legacy configuration keys:
+
+- **Agent names**: `junior` → `sisyphus-junior`
+- **Hook names**: Old hook identifiers → new
+- **Model versions**: Outdated model IDs → current versions
+- **Agent categories**: Legacy agent configs → category system
+
+Migrations are tracked in the `_migrations` array to prevent re-application.

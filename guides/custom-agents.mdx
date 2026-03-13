@@ -1,0 +1,516 @@
+---
+title: "Creating Custom Agents"
+description: "Define specialized agents for your domain and workflow"
+---
+
+## Overview
+
+Oh My OpenAgent lets you define custom agents in your configuration file. Agents are specialized LLM instances with unique prompts, tool permissions, and model assignments.
+
+No code required—just JSONC configuration.
+
+## Quick Example
+
+```jsonc .opencode/oh-my-opencode.jsonc
+{
+  "agents": {
+    "code-reviewer": {
+      "mode": "subagent",
+      "model": "claude-opus-4-6",
+      "temperature": 0.3,
+      "system_prompt": "You are a senior code reviewer. Focus on security, performance, and maintainability. Be constructive and specific.",
+      "allowed_tools": ["read", "grep", "lsp_diagnostics"],
+      "denied_tools": ["write", "edit", "bash"]
+    }
+  }
+}
+```
+
+Use it:
+
+```bash
+/call-agent code-reviewer
+Review the authentication changes in src/auth/
+```
+
+## Agent Configuration
+
+All agent fields from [Agent Configuration API](/api/config/agents):
+
+<ParamField path="mode" type="string" required>
+  Agent availability:
+  - `primary`: Uses UI-selected model
+  - `subagent`: Independent model selection
+  - `all`: Available in both modes
+</ParamField>
+
+<ParamField path="model" type="string">
+  Model identifier (e.g., `claude-opus-4-6`, `gpt-5.3-codex`)
+  
+  If omitted, uses fallback chain or category default.
+</ParamField>
+
+<ParamField path="temperature" type="number">
+  Sampling temperature (0.0-2.0)
+  
+  - Low (0.0-0.3): Deterministic, focused
+  - Medium (0.4-0.8): Balanced
+  - High (0.9-2.0): Creative, exploratory
+</ParamField>
+
+<ParamField path="reasoning_effort" type="string">
+  For models that support it (GPT-5.4, Claude Opus):
+  - `low`: Fast, less thorough
+  - `medium`: Balanced (default)
+  - `high`: Deep analysis, slower
+</ParamField>
+
+<ParamField path="max_tokens" type="number">
+  Maximum output length
+  
+  Default: 8000 (varies by agent)
+</ParamField>
+
+<ParamField path="system_prompt" type="string">
+  Custom instructions for the agent
+  
+  Appended to base agent prompt.
+</ParamField>
+
+<ParamField path="allowed_tools" type="array">
+  Whitelist of allowed tools
+  
+  `null` (default) = all tools allowed
+  
+  Example: `["read", "grep", "edit"]`
+</ParamField>
+
+<ParamField path="denied_tools" type="array">
+  Blacklist of denied tools
+  
+  Checked after `allowed_tools`
+  
+  Example: `["bash", "interactive_bash"]`
+</ParamField>
+
+<ParamField path="fallback_chain" type="array">
+  Model fallback sequence
+  
+  Example: `["kimi-k2.5", "glm-5", "gemini-2.0-pro"]`
+</ParamField>
+
+<ParamField path="skills" type="array">
+  Skills to load for this agent
+  
+  Example: `["frontend-ui-ux", "git-master"]`
+</ParamField>
+
+## Agent Patterns
+
+### Read-Only Consultant
+
+For strategic advice without code modification:
+
+```jsonc
+{
+  "agents": {
+    "architect": {
+      "mode": "subagent",
+      "model": "gpt-5.4",
+      "reasoning_effort": "high",
+      "temperature": 0.5,
+      "system_prompt": "You are a software architect. Provide high-level guidance on system design. Do not write code—focus on architecture, patterns, and trade-offs.",
+      "allowed_tools": ["read", "grep", "glob", "lsp_symbols"],
+      "denied_tools": ["write", "edit", "bash"]
+    }
+  }
+}
+```
+
+### Specialized Writer
+
+For documentation, commit messages, changelogs:
+
+```jsonc
+{
+  "agents": {
+    "technical-writer": {
+      "mode": "subagent",
+      "model": "claude-opus-4-6",
+      "temperature": 0.7,
+      "system_prompt": "You are a technical writer. Write clear, concise documentation. Use active voice. Avoid jargon. Include examples.",
+      "allowed_tools": ["read", "write", "grep"],
+      "skills": ["git-master"]
+    }
+  }
+}
+```
+
+### Domain Expert
+
+For specialized knowledge areas:
+
+```jsonc
+{
+  "agents": {
+    "security-auditor": {
+      "mode": "subagent",
+      "model": "claude-opus-4-6",
+      "temperature": 0.2,
+      "system_prompt": "You are a security auditor. Review code for vulnerabilities: SQL injection, XSS, CSRF, auth bypass, secrets exposure. Reference OWASP Top 10. Provide specific remediation.",
+      "allowed_tools": ["read", "grep", "ast_grep", "lsp_diagnostics"],
+      "denied_tools": ["bash", "interactive_bash"]
+    }
+  }
+}
+```
+
+### Autonomous Executor
+
+For end-to-end feature implementation:
+
+```jsonc
+{
+  "agents": {
+    "feature-builder": {
+      "mode": "subagent",
+      "model": "gpt-5.3-codex",
+      "temperature": 0.6,
+      "max_tokens": 32000,
+      "system_prompt": "You build features end-to-end: implementation, tests, docs. You don't stop until all three are done. Use LSP for refactoring. Write idiomatic code.",
+      "skills": ["playwright", "git-master"]
+    }
+  }
+}
+```
+
+## Using Custom Agents
+
+### Via /call-agent Command
+
+Direct invocation:
+
+```bash
+/call-agent security-auditor
+Audit the authentication system in src/auth/
+```
+
+### Via Sisyphus Delegation
+
+Sisyphus can delegate to custom agents if they're in the agent list:
+
+```jsonc
+{
+  "agents": {
+    "sisyphus": {
+      "system_prompt": "Available agents: code-reviewer, security-auditor, technical-writer. Delegate appropriately."
+    }
+  }
+}
+```
+
+Then:
+
+```bash
+Review this PR for security issues
+# Sisyphus delegates to security-auditor
+```
+
+### Via Category Mapping
+
+Map categories to custom agents:
+
+```jsonc
+{
+  "categories": {
+    "security": {
+      "model": "claude-opus-4-6",
+      "prompt_append": "Focus on security concerns. Call security-auditor for deep analysis."
+    }
+  }
+}
+```
+
+## Agent Builder Pattern
+
+For programmatic agent creation (advanced), see `src/agents/agent-builder.ts`:
+
+```typescript
+import { createAgent } from "oh-my-opencode/agents"
+
+const myAgent = createAgent({
+  name: "my-agent",
+  description: "Custom agent",
+  prompt: (context) => `You are... ${context.availableTools}`,
+  defaultModel: "claude-opus-4-6",
+  mode: "subagent"
+})
+```
+
+<Warning>
+This requires building a plugin. Most users should use JSONC configuration instead.
+</Warning>
+
+## Examples by Use Case
+
+<Tabs>
+  <Tab title="Code Review">
+    ```jsonc
+    {
+      "agents": {
+        "reviewer": {
+          "mode": "subagent",
+          "model": "claude-opus-4-6",
+          "temperature": 0.3,
+          "system_prompt": "Code review checklist:\n- Logic correctness\n- Edge cases\n- Error handling\n- Tests coverage\n- Readability\n- Performance\n- Security",
+          "allowed_tools": ["read", "grep", "lsp_diagnostics", "lsp_find_references"]
+        }
+      }
+    }
+    ```
+  </Tab>
+  
+  <Tab title="Bug Hunter">
+    ```jsonc
+    {
+      "agents": {
+        "debugger": {
+          "mode": "subagent",
+          "model": "gpt-5.4",
+          "reasoning_effort": "high",
+          "temperature": 0.4,
+          "system_prompt": "Debug systematically:\n1. Reproduce the issue\n2. Identify root cause\n3. Verify fix\n4. Add regression test",
+          "skills": ["playwright"],
+          "allowed_tools": ["read", "grep", "bash", "edit", "lsp_diagnostics"]
+        }
+      }
+    }
+    ```
+  </Tab>
+  
+  <Tab title="Test Writer">
+    ```jsonc
+    {
+      "agents": {
+        "test-engineer": {
+          "mode": "subagent",
+          "model": "gpt-5.3-codex",
+          "temperature": 0.5,
+          "system_prompt": "Write comprehensive tests:\n- Unit tests for logic\n- Integration tests for APIs\n- E2E tests for workflows\n- Follow existing test patterns",
+          "skills": ["playwright"],
+          "allowed_tools": ["read", "write", "bash", "grep"]
+        }
+      }
+    }
+    ```
+  </Tab>
+  
+  <Tab title="Performance Optimizer">
+    ```jsonc
+    {
+      "agents": {
+        "optimizer": {
+          "mode": "subagent",
+          "model": "gpt-5.4",
+          "reasoning_effort": "high",
+          "temperature": 0.3,
+          "system_prompt": "Optimize for performance:\n- Identify bottlenecks\n- Profile before/after\n- Benchmark improvements\n- Avoid premature optimization",
+          "allowed_tools": ["read", "edit", "bash", "grep", "lsp_find_references"]
+        }
+      }
+    }
+    ```
+  </Tab>
+</Tabs>
+
+## Tool Restrictions
+
+Control what agents can do:
+
+### Read-Only Agent
+
+```jsonc
+{
+  "allowed_tools": ["read", "grep", "glob", "lsp_symbols"],
+  "denied_tools": ["write", "edit", "bash", "interactive_bash"]
+}
+```
+
+### No Network Access
+
+```jsonc
+{
+  "denied_tools": ["bash", "interactive_bash", "background_task"]
+}
+```
+
+### LSP Only
+
+```jsonc
+{
+  "allowed_tools": [
+    "lsp_goto_definition",
+    "lsp_find_references",
+    "lsp_rename",
+    "lsp_diagnostics"
+  ]
+}
+```
+
+## Model Selection Strategy
+
+<CardGroup cols={2}>
+  <Card title="Cheap for Simple" icon="coins">
+    Use Gemini Flash or Minimax for quick tasks:
+    
+    ```jsonc
+    { "model": "gemini-2.0-flash" }
+    ```
+  </Card>
+  
+  <Card title="Smart for Complex" icon="brain">
+    Use GPT-5.4 or Claude Opus for hard problems:
+    
+    ```jsonc
+    {
+      "model": "gpt-5.4",
+      "reasoning_effort": "high"
+    }
+    ```
+  </Card>
+  
+  <Card title="Fast for Iteration" icon="bolt">
+    Use Kimi or GPT-5.3 for rapid development:
+    
+    ```jsonc
+    { "model": "kimi-k2.5" }
+    ```
+  </Card>
+  
+  <Card title="Fallback Chain" icon="link">
+    Graceful degradation:
+    
+    ```jsonc
+    {
+      "model": "claude-opus-4-6",
+      "fallback_chain": ["kimi-k2.5", "gemini-2.0-pro"]
+    }
+    ```
+  </Card>
+</CardGroup>
+
+## Testing Custom Agents
+
+<Steps>
+  <Step title="Define the agent">
+    Add to `.opencode/oh-my-opencode.jsonc`
+  </Step>
+  
+  <Step title="Validate configuration">
+    ```bash
+    oh-my-opencode doctor
+    ```
+  </Step>
+  
+  <Step title="Test invocation">
+    ```bash
+    /call-agent your-agent-name
+    Test task description
+    ```
+  </Step>
+  
+  <Step title="Iterate on prompt">
+    Refine `system_prompt` based on behavior
+  </Step>
+</Steps>
+
+## Best Practices
+
+<Accordion title="Clear Role Definition">
+  Start system prompts with role:
+  
+  ```
+  You are a [ROLE]. You [RESPONSIBILITY]. You do not [RESTRICTION].
+  ```
+  
+  Example:
+  ```
+  You are a security auditor. You find vulnerabilities. You do not fix them—only report.
+  ```
+</Accordion>
+
+<Accordion title="Explicit Tool Permissions">
+  Be explicit about what the agent can/cannot do:
+  
+  ```jsonc
+  {
+    "allowed_tools": ["read", "grep"],  // Whitelist
+    "denied_tools": ["bash"]  // Explicit deny
+  }
+  ```
+</Accordion>
+
+<Accordion title="Temperature Tuning">
+  Match temperature to task:
+  - **0.0-0.3**: Code review, security audit, data analysis
+  - **0.4-0.7**: Implementation, refactoring
+  - **0.8-1.0**: Documentation, creative writing
+</Accordion>
+
+<Accordion title="Skill Integration">
+  Load skills for domain-specific behavior:
+  
+  ```jsonc
+  {
+    "skills": ["playwright", "git-master"],
+    "system_prompt": "Use Playwright for browser testing. Use git-master for atomic commits."
+  }
+  ```
+</Accordion>
+
+## Troubleshooting
+
+<Accordion title="Agent not available">
+  **Cause**: Wrong mode or disabled
+  
+  **Check**:
+  ```bash
+  oh-my-opencode doctor
+  ```
+  
+  **Fix**: Ensure `mode` is `subagent` or `all`, and agent is not in `disabled_agents`.
+</Accordion>
+
+<Accordion title="Agent uses wrong model">
+  **Cause**: Model override or fallback triggered
+  
+  **Check logs**:
+  ```bash
+  tail -f /tmp/oh-my-opencode.log
+  ```
+  
+  Look for model resolution messages.
+</Accordion>
+
+<Accordion title="Tools not working">
+  **Cause**: Tool not in `allowed_tools` or in `denied_tools`
+  
+  **Fix**: Check tool permissions in agent config.
+</Accordion>
+
+## Next Steps
+
+<CardGroup cols={2}>
+  <Card title="Agent Configuration API" icon="robot" href="/api/config/agents">
+    Complete agent configuration reference
+  </Card>
+  <Card title="Custom Skills" icon="star" href="/guides/custom-skills">
+    Create skills for agents
+  </Card>
+  <Card title="Configuration Guide" icon="gear" href="/guides/configuration">
+    Full configuration system
+  </Card>
+  <Card title="Built-in Agents" icon="users" href="/concepts/agents">
+    Learn from existing agents
+  </Card>
+</CardGroup>

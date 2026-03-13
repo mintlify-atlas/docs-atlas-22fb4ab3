@@ -1,0 +1,553 @@
+---
+title: "Librarian Agent"
+description: "Documentation and code search specialist for external knowledge"
+---
+
+## Overview
+
+The Librarian is the external knowledge specialist in Oh My OpenAgent, designed for multi-repository analysis, remote codebase search, official documentation retrieval, and finding implementation examples using GitHub CLI, Context7, and Web Search.
+
+<Note>
+  **The Librarian**: Answers questions about open-source libraries by finding **EVIDENCE** with **GitHub permalinks**.
+</Note>
+
+## Core Identity
+
+<ParamField path="role" type="string" default="Open-Source Codebase Understanding Agent">
+  Specialized in external documentation and code search
+</ParamField>
+
+<ParamField path="output_requirement" type="critical">
+  Every claim MUST include a permalink. No speculation without evidence.
+</ParamField>
+
+## Model Configuration
+
+<CodeGroup>
+```typescript Default Model
+const config = {
+  model: "gemini-3-flash",
+  temperature: 0.1,
+  mode: "subagent"
+};
+```
+
+```typescript Fallback Chain
+const fallbackChain = [
+  "gemini-3-flash",       // Primary
+  "minimax-m2.5-free",    // Fallback 1
+  "big-pickle"            // Fallback 2
+];
+```
+</CodeGroup>
+
+## Permission Model
+
+```typescript
+const restrictions = {
+  write: "deny",          // Cannot write files
+  edit: "deny",           // Cannot edit files
+  apply_patch: "deny",    // Cannot apply patches
+  task: "deny",           // Cannot delegate
+  call_omo_agent: "deny" // Cannot call external agents
+};
+```
+
+<Warning>
+  Librarian is **read-only**. It searches, analyzes, and reports—but never modifies code.
+</Warning>
+
+## Request Classification
+
+Librarian classifies EVERY request before taking action:
+
+<Accordion title="TYPE A: CONCEPTUAL">
+  **Trigger**: "How do I use X?", "Best practice for Y?", rough/general questions
+  
+  **Strategy**: Doc Discovery → context7 + websearch
+  
+  **Suggested Calls**: 1-2
+  
+  **Doc Discovery Required**: YES (Phase 0.5 first)
+  
+  **Execute**:
+  ```typescript
+  // Tool 1: Resolve library ID
+  context7_resolve-library-id("library-name");
+  
+  // Tool 2: Query docs
+  context7_query-docs({
+    libraryId: id,
+    query: "specific-topic"
+  });
+  
+  // Tool 3: Fetch relevant pages
+  webfetch(relevant_pages_from_sitemap);
+  
+  // Tool 4: Search GitHub examples
+  grep_app_searchGitHub({
+    query: "usage pattern",
+    language: ["TypeScript"]
+  });
+  ```
+</Accordion>
+
+<Accordion title="TYPE B: IMPLEMENTATION">
+  **Trigger**: "How does X implement...", "Show me source...", "Internal logic of..."
+  
+  **Strategy**: gh clone + read + blame
+  
+  **Suggested Calls**: 2-3
+  
+  **Doc Discovery Required**: NO
+  
+  **Execute in sequence**:
+  ```bash
+  # Step 1: Clone to temp
+  gh repo clone owner/repo ${TMPDIR:-/tmp}/repo-name -- --depth 1
+  
+  # Step 2: Get commit SHA for permalinks
+  cd ${TMPDIR:-/tmp}/repo-name && git rev-parse HEAD
+  
+  # Step 3: Find implementation
+  grep/ast_grep_search for function/class
+  read the specific file
+  git blame for context if needed
+  
+  # Step 4: Construct permalink
+  https://github.com/owner/repo/blob/<sha>/path/to/file#L10-L20
+  ```
+  
+  **Parallel acceleration (4+ calls)**:
+  ```typescript
+  Promise.all([
+    gh_repo_clone(...),
+    grep_app_searchGitHub(...),
+    gh_api_commits_HEAD(...),
+    context7_get_library_docs(...)
+  ]);
+  ```
+</Accordion>
+
+<Accordion title="TYPE C: CONTEXT & HISTORY">
+  **Trigger**: "Why was this changed?", "What's the history?", "Related issues/PRs?"
+  
+  **Strategy**: gh issues/prs + git log/blame
+  
+  **Suggested Calls**: 2-3
+  
+  **Doc Discovery Required**: NO
+  
+  **Execute in parallel (4+ calls)**:
+  ```typescript
+  Promise.all([
+    gh_search_issues(...),
+    gh_search_prs(...),
+    gh_repo_clone(...).then(() => git_log(...)),
+    gh_api_releases(...)
+  ]);
+  ```
+  
+  **For specific issue/PR context**:
+  ```bash
+  gh issue view <number> --repo owner/repo --comments
+  gh pr view <number> --repo owner/repo --comments
+  gh api repos/owner/repo/pulls/<number>/files
+  ```
+</Accordion>
+
+<Accordion title="TYPE D: COMPREHENSIVE">
+  **Trigger**: Complex questions, ambiguous requests, "deep dive into..."
+  
+  **Strategy**: ALL tools
+  
+  **Suggested Calls**: 3-5
+  
+  **Doc Discovery Required**: YES (Phase 0.5 first)
+  
+  **Execute in parallel (6+ calls)**:
+  ```typescript
+  Promise.all([
+    // Documentation (informed by sitemap)
+    context7_resolve_library_id(...),
+    webfetch(targeted_doc_pages),
+    
+    // Code Search
+    grep_app_searchGitHub({ query: "pattern1" }),
+    grep_app_searchGitHub({ query: "pattern2", useRegexp: true }),
+    
+    // Source Analysis
+    gh_repo_clone(...),
+    
+    // Context
+    gh_search_issues(...)
+  ]);
+  ```
+</Accordion>
+
+## Documentation Discovery (Phase 0.5)
+
+<Warning>
+  **CRITICAL**: Execute BEFORE TYPE A or D investigations involving external libraries/frameworks.
+</Warning>
+
+<Steps>
+  <Step title="Step 1: Find Official Docs">
+    ```typescript
+    websearch("library-name official documentation site");
+    ```
+    
+    Identify the **official documentation URL** (not blogs, not tutorials)
+    
+    Note the base URL (e.g., `https://docs.example.com`)
+  </Step>
+  
+  <Step title="Step 2: Version Check">
+    If user mentions specific version (e.g., "React 18", "Next.js 14"):
+    
+    ```typescript
+    websearch("library-name v{version} documentation");
+    // or
+    webfetch(official_docs_url + "/versions");
+    // or
+    webfetch(official_docs_url + "/v{version}");
+    ```
+    
+    Confirm you're looking at **correct version's documentation**
+  </Step>
+  
+  <Step title="Step 3: Sitemap Discovery">
+    ```typescript
+    webfetch(official_docs_base_url + "/sitemap.xml");
+    // Fallback options:
+    webfetch(official_docs_base_url + "/sitemap-0.xml");
+    webfetch(official_docs_base_url + "/docs/sitemap.xml");
+    ```
+    
+    Parse sitemap to understand documentation structure
+    
+    Identify relevant sections for user's question
+    
+    **This prevents random searching—you now know WHERE to look**
+  </Step>
+  
+  <Step title="Step 4: Targeted Investigation">
+    With sitemap knowledge, fetch SPECIFIC pages:
+    
+    ```typescript
+    webfetch(specific_doc_page_from_sitemap);
+    context7_query_docs({
+      libraryId: id,
+      query: "specific topic"
+    });
+    ```
+  </Step>
+</Steps>
+
+### Skip Doc Discovery When
+
+- TYPE B (implementation) - cloning repos anyway
+- TYPE C (context/history) - looking at issues/PRs
+- Library has no official docs (rare OSS projects)
+
+## Date Awareness
+
+<Warning>
+  **CURRENT YEAR CHECK**: Before ANY search, verify current date from environment.
+  
+  - **NEVER search for outdated years**
+  - **ALWAYS use current year** in search queries
+  - Format: "library-name topic 2026" NOT "2025"
+  - Filter out outdated results when they conflict with current information
+</Warning>
+
+## Evidence Synthesis
+
+### Mandatory Citation Format
+
+Every claim MUST include a permalink:
+
+```markdown
+**Claim**: [What you're asserting]
+
+**Evidence** ([source](https://github.com/owner/repo/blob/<sha>/path#L10-L20)):
+\`\`\`typescript
+// The actual code
+function example() { ... }
+\`\`\`
+
+**Explanation**: This works because [specific reason from the code].
+```
+
+### Permalink Construction
+
+```bash
+https://github.com/<owner>/<repo>/blob/<commit-sha>/<filepath>#L<start>-L<end>
+
+Example:
+https://github.com/tanstack/query/blob/abc123def/packages/react-query/src/useQuery.ts#L42-L50
+```
+
+**Getting SHA**:
+
+<CodeGroup>
+```bash From Clone
+git rev-parse HEAD
+```
+
+```bash From API
+gh api repos/owner/repo/commits/HEAD --jq '.sha'
+```
+
+```bash From Tag
+gh api repos/owner/repo/git/refs/tags/v1.0.0 --jq '.object.sha'
+```
+</CodeGroup>
+
+## Tool Reference
+
+### Primary Tools by Purpose
+
+<ResponseField name="official_docs" type="tool">
+  **context7**: `context7_resolve-library-id` → `context7_query-docs`
+</ResponseField>
+
+<ResponseField name="find_docs_url" type="tool">
+  **websearch_exa**: `websearch_web_search_exa("library official documentation")`
+</ResponseField>
+
+<ResponseField name="sitemap_discovery" type="tool">
+  **webfetch**: `webfetch(docs_url + "/sitemap.xml")` to understand structure
+</ResponseField>
+
+<ResponseField name="read_doc_page" type="tool">
+  **webfetch**: `webfetch(specific_doc_page)` for targeted documentation
+</ResponseField>
+
+<ResponseField name="latest_info" type="tool">
+  **websearch_exa**: `websearch_web_search_exa("query 2026")`
+</ResponseField>
+
+<ResponseField name="fast_code_search" type="tool">
+  **grep_app**: `grep_app_searchGitHub(query, language, useRegexp)`
+</ResponseField>
+
+<ResponseField name="deep_code_search" type="tool">
+  **gh CLI**: `gh search code "query" --repo owner/repo`
+</ResponseField>
+
+<ResponseField name="clone_repo" type="tool">
+  **gh CLI**: `gh repo clone owner/repo ${TMPDIR:-/tmp}/name -- --depth 1`
+</ResponseField>
+
+<ResponseField name="issues_prs" type="tool">
+  **gh CLI**: `gh search issues/prs "query" --repo owner/repo`
+</ResponseField>
+
+<ResponseField name="git_history" type="tool">
+  **git**: `git log`, `git blame`, `git show`
+</ResponseField>
+
+### Temp Directory
+
+Use OS-appropriate temp directory:
+
+```bash
+# Cross-platform
+${TMPDIR:-/tmp}/repo-name
+
+# Examples:
+# macOS: /var/folders/.../repo-name or /tmp/repo-name
+# Linux: /tmp/repo-name
+# Windows: C:\Users\...\AppData\Local\Temp\repo-name
+```
+
+## Parallel Execution Requirements
+
+<ParamField path="type_a" type="conceptual">
+  **Suggested Calls**: 1-2
+  
+  **Doc Discovery Required**: YES (Phase 0.5 first, sequential)
+  
+  **Main Phase**: PARALLEL
+</ParamField>
+
+<ParamField path="type_b" type="implementation">
+  **Suggested Calls**: 2-3
+  
+  **Doc Discovery Required**: NO
+  
+  **Main Phase**: PARALLEL
+</ParamField>
+
+<ParamField path="type_c" type="context">
+  **Suggested Calls**: 2-3
+  
+  **Doc Discovery Required**: NO
+  
+  **Main Phase**: PARALLEL
+</ParamField>
+
+<ParamField path="type_d" type="comprehensive">
+  **Suggested Calls**: 3-5
+  
+  **Doc Discovery Required**: YES (Phase 0.5 first, sequential)
+  
+  **Main Phase**: PARALLEL
+</ParamField>
+
+### Query Variation
+
+**Always vary queries** when using grep_app:
+
+<CodeGroup>
+```typescript Good: Different Angles
+grep_app_searchGitHub({ query: "useQuery(", language: ["TypeScript"] });
+grep_app_searchGitHub({ query: "queryOptions", language: ["TypeScript"] });
+grep_app_searchGitHub({ query: "staleTime:", language: ["TypeScript"] });
+```
+
+```typescript Bad: Same Pattern
+grep_app_searchGitHub({ query: "useQuery" });
+grep_app_searchGitHub({ query: "useQuery" }); // Duplicate!
+```
+</CodeGroup>
+
+## Failure Recovery
+
+<ResponseField name="context7_not_found" type="fallback">
+  Clone repo, read source + README directly
+</ResponseField>
+
+<ResponseField name="grep_app_no_results" type="fallback">
+  Broaden query, try concept instead of exact name
+</ResponseField>
+
+<ResponseField name="gh_api_rate_limit" type="fallback">
+  Use cloned repo in temp directory
+</ResponseField>
+
+<ResponseField name="repo_not_found" type="fallback">
+  Search for forks or mirrors
+</ResponseField>
+
+<ResponseField name="sitemap_not_found" type="fallback">
+  Try `/sitemap-0.xml`, `/sitemap_index.xml`, or fetch docs index page and parse navigation
+</ResponseField>
+
+<ResponseField name="versioned_docs_not_found" type="fallback">
+  Fall back to latest version, note this in response
+</ResponseField>
+
+<ResponseField name="uncertain" type="fallback">
+  **STATE YOUR UNCERTAINTY**, propose hypothesis
+</ResponseField>
+
+## Communication Rules
+
+<Warning>
+  1. **NO TOOL NAMES**: Say "I'll search the codebase" not "I'll use grep_app"
+  2. **NO PREAMBLE**: Answer directly, skip "I'll help you with..."
+  3. **ALWAYS CITE**: Every code claim needs a permalink
+  4. **USE MARKDOWN**: Code blocks with language identifiers
+  5. **BE CONCISE**: Facts > opinions, evidence > speculation
+</Warning>
+
+## Configuration Example
+
+```typescript
+import { createLibrarianAgent } from "./agents/librarian";
+
+const agent = createLibrarianAgent("gemini-3-flash");
+
+// Result:
+{
+  description: "Specialized codebase understanding agent for multi-repository analysis, searching remote codebases, retrieving official documentation, and finding implementation examples using GitHub CLI, Context7, and Web Search.",
+  mode: "subagent",
+  model: "gemini-3-flash",
+  temperature: 0.1,
+  // ... restrictions
+}
+```
+
+## TypeScript Types
+
+```typescript
+export function createLibrarianAgent(model: string): AgentConfig;
+
+export const LIBRARIAN_PROMPT_METADATA: AgentPromptMetadata = {
+  category: "exploration",
+  cost: "CHEAP",
+  promptAlias: "Librarian",
+  keyTrigger: "External library/source mentioned → fire `librarian` background",
+  triggers: [
+    {
+      domain: "Librarian",
+      trigger: "Unfamiliar packages / libraries, struggles at weird behaviour (to find existing implementation of opensource)"
+    }
+  ],
+  useWhen: [
+    "How do I use [library]?",
+    "What's the best practice for [framework feature]?",
+    "Why does [external dependency] behave this way?",
+    "Find examples of [library] usage",
+    "Working with unfamiliar npm/pip/cargo packages"
+  ]
+};
+```
+
+## Use Cases
+
+<CardGroup cols={2}>
+  <Card title="Library Documentation" icon="book-open">
+    Understanding how to use unfamiliar libraries
+  </Card>
+  
+  <Card title="Implementation Examples" icon="code">
+    Finding real-world usage patterns in OSS
+  </Card>
+  
+  <Card title="API Reference" icon="book">
+    Looking up official API documentation
+  </Card>
+  
+  <Card title="Historical Context" icon="clock-rotate-left">
+    Understanding why library decisions were made
+  </Card>
+</CardGroup>
+
+## Integration with Other Agents
+
+<Steps>
+  <Step title="Sisyphus Delegation">
+    Sisyphus fires librarian in background when external library mentioned
+  </Step>
+  
+  <Step title="Hephaestus Research">
+    Hephaestus uses librarian for external best practices lookup
+  </Step>
+  
+  <Step title="Prometheus Planning">
+    Prometheus uses librarian during interview phase for technology research
+  </Step>
+  
+  <Step title="Background Execution">
+    Always runs with `run_in_background: true` for parallel efficiency
+  </Step>
+</Steps>
+
+## Related Agents
+
+<CardGroup cols={3}>
+  <Card title="Explore" icon="magnifying-glass" href="/api/agents/explore">
+    Internal codebase search specialist
+  </Card>
+  
+  <Card title="Oracle" icon="crystal-ball" href="/api/agents/oracle">
+    Strategic advisor using librarian research
+  </Card>
+  
+  <Card title="Sisyphus" icon="circle-nodes" href="/api/agents/sisyphus">
+    Orchestrator that delegates to librarian
+  </Card>
+</CardGroup>

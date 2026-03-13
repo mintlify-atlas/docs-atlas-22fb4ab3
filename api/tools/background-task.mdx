@@ -1,0 +1,454 @@
+---
+title: "Background Task Tool"
+description: "Execute tasks in parallel with progress tracking"
+---
+
+## Overview
+
+Background Task tools enable parallel execution of agent tasks with progress tracking and result retrieval. Tasks run asynchronously and notify the parent agent when complete.
+
+**Concurrency Limits**: 5 concurrent tasks per model/provider combination (configurable).
+
+## Tools
+
+### background_output
+
+Retrieve output from a running or completed background task.
+
+<ParamField path="task_id" type="string" required>
+  Task ID returned by `task(..., run_in_background=true)`
+</ParamField>
+
+<ParamField path="block" type="boolean">
+  Wait for task completion (default: false)
+  
+  **Note**: System automatically notifies when done, so blocking is rarely needed.
+</ParamField>
+
+<ParamField path="timeout" type="number">
+  Max wait time in milliseconds (default: 60000, max: 600000)
+</ParamField>
+
+<ParamField path="full_session" type="boolean">
+  Return full session transcript with filters (default: true)
+</ParamField>
+
+<ParamField path="include_thinking" type="boolean">
+  Include thinking/reasoning blocks in output (default: false)
+  
+  **Note**: Automatically enabled for active tasks
+</ParamField>
+
+<ParamField path="message_limit" type="number">
+  Maximum number of messages to return (capped at 100)
+</ParamField>
+
+<ParamField path="since_message_id" type="string">
+  Return messages after this message ID (exclusive)
+</ParamField>
+
+<ParamField path="include_tool_results" type="boolean">
+  Include tool execution results in output (default: false)
+  
+  **Note**: Automatically enabled for active tasks
+</ParamField>
+
+<ParamField path="thinking_max_chars" type="number">
+  Maximum characters for thinking content (default: 2000)
+</ParamField>
+
+**Example Usage:**
+
+<CodeGroup>
+
+```typescript Basic Check
+background_output(
+  task_id="task_abc123"
+)
+```
+
+```typescript Wait for Completion
+background_output(
+  task_id="task_abc123",
+  block=true,
+  timeout=120000
+)
+```
+
+```typescript Full Session
+background_output(
+  task_id="task_abc123",
+  full_session=true,
+  include_thinking=true,
+  message_limit=50
+)
+```
+
+```typescript Recent Messages
+background_output(
+  task_id="task_abc123",
+  since_message_id="msg_xyz789",
+  message_limit=10
+)
+```
+
+</CodeGroup>
+
+**Output Format (Running):**
+
+```
+[ultrabrain] Search codebase patterns
+
+Status: running
+Started: 30s ago
+
+Progress:
+- Exploring project structure...
+- Found 15 relevant files
+- Analyzing patterns...
+
+Last activity: 2s ago
+```
+
+**Output Format (Completed):**
+
+```
+[ultrabrain] Search codebase patterns
+
+Status: completed
+Duration: 2m 15s
+
+Result:
+Found 3 patterns:
+
+1. Factory pattern in src/tools/
+   - 12 files use createXXXTool() pattern
+   - Consistent structure across tools
+
+2. Hook composition in src/hooks/
+   - Tiered approach: core → guards → transforms
+   - 46 hooks total
+
+3. Config merging in src/config/
+   - Deep merge for nested objects
+   - Set union for arrays
+
+Recommendation: Follow factory pattern for new tools.
+```
+
+**Output Format (Error):**
+
+```
+[ultrabrain] Search codebase patterns
+
+Status: error
+Duration: 15s
+
+Error: Tool execution failed
+  at lsp_goto_definition: Server not available for .ts files
+  
+Suggestion: Install typescript-language-server
+```
+
+**Output Format (Timeout):**
+
+```
+[ultrabrain] Search codebase patterns
+
+Status: running
+Started: 2m 30s ago
+
+Progress:
+- Exploring project structure...
+- Found 15 relevant files
+- Analyzing patterns...
+
+> **Timed out waiting** after 60000ms. Task is still running; showing latest available output.
+```
+
+### background_cancel
+
+Cancel one or all running background tasks.
+
+<ParamField path="taskId" type="string">
+  Specific task ID to cancel (required if `all=false`)
+</ParamField>
+
+<ParamField path="all" type="boolean">
+  Cancel all running tasks (default: false)
+</ParamField>
+
+**Example Usage:**
+
+<CodeGroup>
+
+```typescript Cancel Single Task
+background_cancel(
+  taskId="task_abc123"
+)
+```
+
+```typescript Cancel All Tasks
+background_cancel(
+  all=true
+)
+```
+
+</CodeGroup>
+
+**Output Format:**
+
+```
+Cancelled task: task_abc123
+```
+
+```
+Cancelled 3 background tasks:
+  - task_abc123 (ultrabrain)
+  - task_def456 (explore)
+  - task_ghi789 (librarian)
+```
+
+## Task Lifecycle
+
+### 1. Launch Background Task
+
+```typescript
+const result = task(
+  category="explore",
+  load_skills=[],
+  description="Search patterns",
+  prompt="Find factory patterns in src/tools/",
+  run_in_background=true
+)
+```
+
+**Returns:**
+
+```
+Background task started: task_abc123
+
+[explore] Search patterns
+
+Monitor with: background_output(task_id="task_abc123")
+System will notify when complete.
+```
+
+### 2. Monitor Progress
+
+```typescript
+background_output(task_id="task_abc123")
+```
+
+**Task States:**
+
+- `pending` - Queued, waiting for slot
+- `running` - Actively executing
+- `completed` - Finished successfully
+- `error` - Failed with error
+- `cancelled` - Cancelled by user
+- `interrupt` - Interrupted by system
+
+### 3. Retrieve Result
+
+When task completes, parent agent receives notification:
+
+```
+🎉 Background task completed: task_abc123
+
+Use background_output(task_id="task_abc123") to retrieve result.
+```
+
+## Concurrency Management
+
+### Per-Model/Provider Limits
+
+**Default**: 5 concurrent tasks per model/provider combination
+
+Example:
+- 5 tasks using `anthropic/claude-opus-4-6` ✅
+- 5 tasks using `openai/gpt-5.3-codex` ✅
+- 6th task using `anthropic/claude-opus-4-6` → queued ⏳
+
+### Queue Behavior
+
+When limit reached:
+
+1. New task enters `pending` state
+2. Task waits for slot to open
+3. When slot available → transitions to `running`
+4. Parent notified when queued task starts
+
+## Output Modes
+
+### Status Check (default)
+
+```typescript
+background_output(task_id="task_abc123")
+```
+
+Returns: Current status + latest progress
+
+### Full Session
+
+```typescript
+background_output(
+  task_id="task_abc123",
+  full_session=true,
+  include_thinking=true
+)
+```
+
+Returns: Complete conversation transcript with:
+- User messages
+- Agent responses
+- Tool calls and results (if `include_tool_results=true`)
+- Thinking blocks (if `include_thinking=true`)
+
+### Recent Messages
+
+```typescript
+background_output(
+  task_id="task_abc123",
+  message_limit=10,
+  since_message_id="msg_xyz789"
+)
+```
+
+Returns: Last N messages after specified message ID
+
+### Blocking Wait
+
+```typescript
+background_output(
+  task_id="task_abc123",
+  block=true,
+  timeout=120000
+)
+```
+
+Behavior:
+- Polls every 1 second
+- Returns when task completes OR timeout reached
+- If timeout: returns latest progress + timeout note
+
+<Note>
+  Blocking is rarely needed - system automatically notifies when tasks complete.
+</Note>
+
+## Use Cases
+
+### Parallel Exploration
+
+```typescript
+// Launch 3 explorers in parallel
+const task1 = task(
+  category="explore",
+  load_skills=[],
+  description="Search backend",
+  prompt="Find API patterns in src/api/",
+  run_in_background=true
+)
+
+const task2 = task(
+  category="explore",
+  load_skills=[],
+  description="Search frontend",
+  prompt="Find component patterns in src/components/",
+  run_in_background=true
+)
+
+const task3 = task(
+  category="librarian",
+  load_skills=[],
+  description="Research docs",
+  prompt="Find best practices for React hooks",
+  run_in_background=true
+)
+
+// System notifies when each completes
+```
+
+### Long-Running Analysis
+
+```typescript
+const task = task(
+  category="ultrabrain",
+  load_skills=[],
+  description="Analyze architecture",
+  prompt="Review full system architecture and identify bottlenecks",
+  run_in_background=true
+)
+
+// Continue other work...
+// Retrieve result when notified
+```
+
+### Incremental Progress Monitoring
+
+```typescript
+// Launch task
+const taskId = "task_abc123"
+
+// Check progress periodically
+background_output(task_id=taskId)
+
+// ... wait ...
+
+background_output(task_id=taskId)
+
+// ... wait ...
+
+background_output(task_id=taskId)
+```
+
+## Notes
+
+- Background tasks run in isolated sessions
+- Each task has full tool access (Read, Write, Bash, etc.)
+- Tasks can delegate to other agents (nested delegation)
+- Results are stored until session ends
+- Cancellation is graceful (completes current operation)
+- Task metadata includes: agent, category, description, model
+- Progress is captured automatically from agent activity
+
+## Architecture
+
+```
+tools/background-task/  ← LLM tool interface
+  ↓ queries
+features/background-agent/  ← Execution engine
+  ↓ manages
+BackgroundManager
+  ↓ spawns
+OpenCode Session (isolated)
+  ↓ runs
+Agent Task
+```
+
+## Relationship to Delegate Task
+
+Background tasks are launched via the `task` tool:
+
+```typescript
+task(
+  category="explore",
+  load_skills=[],
+  description="Task description",
+  prompt="Detailed prompt",
+  run_in_background=true  // ← Enables background execution
+)
+```
+
+When `run_in_background=true`:
+1. Task is registered with BackgroundManager
+2. OpenCode session is created
+3. Agent prompt is sent
+4. Task ID is returned immediately
+5. Task runs asynchronously
+6. Parent notified when complete
+
+When `run_in_background=false` (default):
+- Task runs synchronously (blocks until complete)
+- Result returned directly
+- No background tracking needed

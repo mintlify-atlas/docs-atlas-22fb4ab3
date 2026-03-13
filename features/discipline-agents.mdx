@@ -1,0 +1,248 @@
+---
+title: "Discipline Agents"
+description: "Multi-agent orchestration with specialized roles: Sisyphus, Hephaestus, and Prometheus"
+---
+
+## Overview
+
+Oh My OpenAgent implements a **discipline agent system** where specialized AI agents handle distinct responsibilities. No single model dominates. Instead, each agent is matched to the model that performs best for its role.
+
+<Info>
+**Why "Discipline Agents"?** Because they don't stop halfway. Sisyphus orchestrates, Hephaestus executes autonomously, Prometheus plans strategically. Each agent has a clear mandate and the tools to fulfill it.
+</Info>
+
+## The Three Core Agents
+
+### Sisyphus: The Main Orchestrator
+
+**Default Models:** `claude-opus-4-6 max` / `kimi-k2.5` / `glm-5`
+
+**Why Sisyphus?** Named after the Greek figure who rolls the boulder uphill every day. Like the myth, your work is never truly "done" until every todo is complete.
+
+<Steps>
+
+### What Sisyphus Does
+
+1. **Plans obsessively** with todos or tasks before touching code
+2. **Delegates strategically** to category specialists (visual-engineering, ultrabrain, deep, etc.)
+3. **Fires agents in parallel** for maximum throughput
+4. **Verifies results** before marking complete
+5. **Doesn't stop until done** via the Ralph Loop continuation system
+
+</Steps>
+
+**Key Capabilities:**
+- **Intent Gate:** Verbalizes user intent before routing (research vs. implementation vs. investigation)
+- **Parallel Execution:** Launches multiple explore/librarian agents simultaneously
+- **Session Continuity:** Remembers full context when resuming delegated work
+- **Background Delegation:** Fires async subagents with `run_in_background=true`
+
+#### Real Orchestration Example
+
+```typescript
+// Sisyphus firing parallel research agents
+task(
+  subagent_type="explore",
+  run_in_background=true,
+  load_skills=[],
+  description="Find auth implementations",
+  prompt="I'm implementing JWT auth for the REST API in src/api/routes/. Find: auth middleware, login/signup handlers, token generation. Focus on src/ — skip tests. Return file paths with pattern descriptions."
+)
+
+task(
+  subagent_type="librarian",
+  run_in_background=true,
+  load_skills=[],
+  description="Find JWT security docs",
+  prompt="I'm implementing JWT auth and need current security best practices. Find: OWASP auth guidelines, recommended token lifetimes, refresh token rotation. Skip 'what is JWT' tutorials — production security guidance only."
+)
+
+// Continue with non-overlapping work while agents run
+```
+
+Source: `src/agents/sisyphus.ts:214-229`
+
+<Note>
+Sisyphus uses **category-based delegation** instead of picking models directly. When delegating, it specifies the *type* of work (visual-engineering, ultrabrain, deep), and the system routes to the right model automatically.
+</Note>
+
+### Hephaestus: The Autonomous Deep Worker
+
+**Default Model:** `gpt-5.3-codex medium`
+
+**Why Hephaestus?** Named after the Greek god of forge, fire, and craftsmanship. The agent that builds things end-to-end without hand-holding.
+
+<Info>
+Hephaestus is nicknamed **"The Legitimate Craftsman"** — a deliberate irony. Anthropic blocked OpenCode because of this plugin. The name is a middle finger to vendor lock-in.
+</Info>
+
+**What Hephaestus Does:**
+- **Goal-oriented execution** without premature stopping
+- **Deep exploration** before implementing (fires explore/librarian agents)
+- **Multi-file changes** with full context
+- **Autonomous problem-solving** inspired by AmpCode's deep mode
+
+#### Real Hephaestus Behavior
+
+```typescript
+// From gpt-5-3-codex.ts:27-92 — Todo discipline section
+/**
+ * Track ALL multi-step work with todos. This is your execution backbone.
+ * 
+ * When to Create Todos (MANDATORY):
+ * - 2+ step task → `todowrite` FIRST, atomic breakdown
+ * - Uncertain scope → `todowrite` to clarify thinking
+ * - Complex single task → Break down into trackable steps
+ * 
+ * Workflow (STRICT):
+ * 1. On task start: `todowrite` with atomic steps—no announcements, just create
+ * 2. Before each step: Mark `in_progress` (ONE at a time)
+ * 3. After each step: Mark `completed` IMMEDIATELY (NEVER batch)
+ * 4. Scope changes: Update todos BEFORE proceeding
+ * 
+ * NO TODOS ON MULTI-STEP WORK = INCOMPLETE WORK.
+ */
+```
+
+Source: `src/agents/hephaestus/gpt-5-3-codex.ts:27-92`
+
+<Note>
+Hephaestus operates with **reasoningEffort: "medium"** (for GPT models), giving it extended thinking time for complex problems.
+</Note>
+
+### Prometheus: The Strategic Planner
+
+**Default Models:** `claude-opus-4-6 max` / `kimi-k2.5` / `glm-5`
+
+**Why Prometheus?** Named after the Greek Titan who gave fire (knowledge) to humanity. Prometheus **interviews you** before any work starts.
+
+**What Prometheus Does:**
+- **Interview-mode planning** with clarifying questions
+- **Scope verification** before implementation
+- **Strategic breakdown** of complex tasks
+- **Pre-flight validation** to catch ambiguities early
+
+Activated via:
+- `/start-work` command
+- Automatic trigger on complex, open-ended tasks
+
+<CodeGroup>
+```bash title="Manual Trigger"
+/start-work Refactor the auth system to use JWT
+```
+
+```typescript title="Prometheus Interview Flow"
+// Prometheus prompt excerpt:
+// "INTERVIEWS you like a real engineer"
+// - Identifies scope and ambiguities
+// - Builds a verified plan before touching code
+// - Agent knows what it's building before it starts
+```
+</CodeGroup>
+
+## Why "Legitimate Craftsman"?
+
+Anthropic [blocked OpenCode](https://x.com/thdxr/status/2010149530486911014) because of this plugin.
+
+The response? Name the autonomous worker agent **"The Legitimate Craftsman"** — Hephaestus.
+
+It's not defiance. It's a statement:
+
+<Note>
+**The future isn't picking one winner. It's orchestrating them all.**
+
+Models get cheaper every month. Smarter every month. No single provider will dominate. Oh My OpenAgent is built for that open market, not walled gardens.
+</Note>
+
+## Agent Mode System
+
+Agents operate in different **modes** that control when they're available:
+
+| Mode | Meaning |
+|------|----------|
+| `primary` | Respects UI-selected model, uses fallback chain |
+| `subagent` | Uses own fallback chain, ignores UI selection |
+| `all` | Available in both contexts (Sisyphus, Hephaestus) |
+
+Source: `src/agents/types.ts` and `src/agents/AGENTS.md`
+
+## Model Fallback Chains
+
+Every agent has a **fallback chain** for reliability:
+
+<CodeGroup>
+```typescript title="Sisyphus Fallback"
+claude-opus-4-6 max
+  → kimi-k2.5
+  → gpt-5.4 medium
+  → glm-5
+  → big-pickle
+```
+
+```typescript title="Hephaestus Fallback"
+gpt-5.3-codex medium
+  → gpt-5.4 medium (copilot)
+```
+
+```typescript title="Prometheus Fallback"
+claude-opus-4-6 max
+  → gpt-5.4 high
+  → gemini-3.1-pro high
+```
+</CodeGroup>
+
+Source: `src/agents/AGENTS.md`
+
+## Supporting Specialist Agents
+
+Beyond the core three, Oh My OpenAgent includes specialized subagents:
+
+| Agent | Model | Purpose |
+|-------|-------|----------|
+| **Oracle** | gpt-5.4 high | Read-only consultation for architecture/debugging |
+| **Librarian** | gemini-3-flash | External docs/code search (GitHub, web) |
+| **Explore** | grok-code-fast-1 | Fast contextual grep of your codebase |
+| **Multimodal-Looker** | gpt-5.3-codex | PDF/image analysis |
+| **Metis** | claude-opus-4-6 max | Pre-planning consultant (temperature 0.3) |
+| **Momus** | gpt-5.4 xhigh | Plan reviewer |
+| **Atlas** | claude-sonnet-4-6 | Todo-list orchestrator for Ralph Loop |
+
+Source: `src/agents/AGENTS.md`
+
+## Configuration
+
+Override any agent's model, temperature, or prompt:
+
+```json title="~/.config/opencode/oh-my-opencode.jsonc"
+{
+  "agents": {
+    "sisyphus": {
+      "model": "claude-opus-4-6",
+      "variant": "max",
+      "temperature": 0.1,
+      "permissions": {
+        "question": "allow",
+        "call_omo_agent": "deny"
+      }
+    },
+    "hephaestus": {
+      "model": "gpt-5.3-codex",
+      "variant": "medium",
+      "temperature": 0.1
+    }
+  }
+}
+```
+
+All 21 agent configuration fields are documented in `docs/reference/configuration.md`.
+
+## Next Steps
+
+<CardGroup cols={2}>
+  <Card title="Background Agents" icon="layer-group" href="/features/background-agents">
+    Run 5+ specialists in parallel like a real dev team
+  </Card>
+  <Card title="Ralph Loop" icon="repeat" href="/features/ralph-loop">
+    Self-referential execution until 100% done
+  </Card>
+</CardGroup>

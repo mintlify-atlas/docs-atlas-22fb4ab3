@@ -1,80 +1,350 @@
 ---
-title: "Quickstart"
-description: "Start building awesome documentation in minutes"
+title: "Quick Start"
+description: "Get Oh My OpenAgent running in under 5 minutes"
 ---
 
-## Get started in three steps
+Get Oh My OpenAgent installed and run your first `ultrawork` command in under 5 minutes.
 
-Get your documentation site running locally and make your first customization.
+## Prerequisites
 
-### Step 1: Set up your local environment
+Before you start, make sure you have:
 
-<AccordionGroup>
-  <Accordion icon="copy" title="Clone your docs locally">
-    During the onboarding process, you created a GitHub repository with your docs content if you didn't already have one. You can find a link to this repository in your [dashboard](https://dashboard.mintlify.com).
+- **OpenCode 1.0.150+** installed ([installation guide](https://opencode.ai/docs))
+- At least one model provider:
+  - Claude Pro/Max subscription (recommended)
+  - OR ChatGPT Plus
+  - OR GitHub Copilot
+  - OR OpenCode Go/Zen
+  - OR Z.ai Coding Plan
+
+<Warning>
+  Sisyphus agent works best with **Claude Opus 4.6**. Using other models may result in significantly degraded experience. If you don't have Claude, Kimi K2.5 is the closest alternative.
+</Warning>
+
+## Installation
+
+<Steps>
+  <Step title="Run the installer">
+    The easiest way to install is to let an LLM agent do it for you. Copy and paste this prompt into your agent session:
+
+    ```
+    Install and configure oh-my-opencode by following the instructions here:
+    https://raw.githubusercontent.com/code-yeongyu/oh-my-openagent/refs/heads/dev/docs/guide/installation.md
+    ```
+
+    The agent will handle everything: subscription detection, config generation, auth setup, and verification.
+
+    <Accordion title="Manual installation (not recommended)">
+      If you prefer to install manually, run the interactive installer:
+
+      ```bash
+      bunx oh-my-opencode install
+      # or
+      npx oh-my-opencode install
+      ```
+
+      Follow the prompts to select your subscriptions. The CLI will configure agents automatically based on your answers.
+    </Accordion>
+  </Step>
+
+  <Step title="Authenticate providers">
+    After installation, authenticate with your model providers.
+
+    **For Anthropic (Claude):**
+    ```bash
+    opencode auth login
+    # Select: Anthropic → Claude Pro/Max → Complete OAuth in browser
+    ```
+
+    **For OpenAI:**
+    ```bash
+    opencode auth login
+    # Select: OpenAI → Enter API key or authenticate via OAuth
+    ```
+
+    **For Google Gemini:**
     
-    To clone the repository locally so that you can make and preview changes to your docs, follow the [Cloning a repository](https://docs.github.com/en/repositories/creating-and-managing-repositories/cloning-a-repository) guide in the GitHub docs.
-  </Accordion>
-  <Accordion icon="rectangle-terminal" title="Start the preview server">
-    1. Install the Mintlify CLI: `npm i -g mint`
-    2. Navigate to your docs directory and run: `mint dev`
-    3. Open `http://localhost:3000` to see your docs live!
+    First, install the Antigravity OAuth plugin:
+    ```json
+    // ~/.config/opencode/opencode.json
+    {
+      "plugin": ["oh-my-opencode", "opencode-antigravity-auth@latest"]
+    }
+    ```
+
+    Then authenticate:
+    ```bash
+    opencode auth login
+    # Select: Google → OAuth with Google (Antigravity) → Complete in browser
+    ```
+
+    <Info>
+      The Antigravity plugin supports up to 10 Google accounts for automatic load balancing when rate limits are hit.
+    </Info>
+  </Step>
+
+  <Step title="Verify installation">
+    Check that the plugin loaded successfully:
+
+    ```bash
+    opencode --version
+    # Should be 1.0.150 or higher
+
+    cat ~/.config/opencode/opencode.json
+    # Should contain "oh-my-opencode" in plugin array
+    ```
+
+    Optional: Run the health check:
+    ```bash
+    bunx oh-my-opencode doctor
+    ```
+
+    This will verify:
+    - OpenCode version
+    - Plugin registration
+    - Provider authentication
+    - Config file validity
+  </Step>
+</Steps>
+
+## Configuration File
+
+The installer creates `.opencode/oh-my-opencode.jsonc` in your home directory. Here's a minimal example:
+
+<CodeGroup>
+```jsonc User Config (~/.config/opencode/oh-my-opencode.jsonc)
+{
+  "$schema": "https://raw.githubusercontent.com/code-yeongyu/oh-my-openagent/dev/assets/oh-my-opencode.schema.json",
+
+  // Main orchestrator - Claude Opus or Kimi K2.5 recommended
+  "agents": {
+    "sisyphus": {
+      "model": "anthropic/claude-opus-4-6",
+      "ultrawork": {
+        "model": "anthropic/claude-opus-4-6",
+        "variant": "max"
+      }
+    },
+    "oracle": {
+      "model": "openai/gpt-5.4",
+      "variant": "high"
+    },
+    "librarian": {
+      "model": "google/gemini-3-flash"
+    }
+  },
+
+  // Task-based category routing
+  "categories": {
+    "visual-engineering": {
+      "model": "google/gemini-3-pro",
+      "variant": "high"
+    },
+    "ultrabrain": {
+      "model": "openai/gpt-5.4",
+      "variant": "xhigh"
+    }
+  }
+}
+```
+
+```jsonc Project Config (.opencode/oh-my-opencode.jsonc)
+{
+  "$schema": "https://raw.githubusercontent.com/code-yeongyu/oh-my-openagent/dev/assets/oh-my-opencode.schema.json",
+
+  // Project-specific overrides
+  "agents": {
+    "sisyphus": {
+      "temperature": 0.2  // More deterministic for this project
+    }
+  },
+
+  // Disable features for this project
+  "disabled_hooks": [
+    "comment-checker"  // Allow more flexible commenting
+  ]
+}
+```
+</CodeGroup>
+
+<Tip>
+  Project config (`.opencode/oh-my-opencode.jsonc`) overrides user config. Use this for project-specific settings.
+</Tip>
+
+## Your First `ultrawork`
+
+Now you're ready to run your first ultrawork command.
+
+<Steps>
+  <Step title="Start OpenCode">
+    ```bash
+    opencode
+    ```
+
+    You should see Oh My OpenAgent load in the startup logs.
+  </Step>
+
+  <Step title="Type ultrawork">
+    In your OpenCode session, just type:
+
+    ```
+    ultrawork: Add user authentication with JWT tokens
+    ```
+
+    Or use the shorthand:
+    ```
+    ulw: Refactor the API layer to use async/await
+    ```
+
+    That's it. The agent figures everything out.
+  </Step>
+
+  <Step title="Watch it work">
+    Sisyphus will:
     
-    <Tip>Your preview updates automatically as you edit files.</Tip>
-  </Accordion>
-</AccordionGroup>
+    1. **Classify intent** via IntentGate
+    2. **Explore the codebase** to understand patterns
+    3. **Delegate to specialists** (Librarian for docs, Oracle for architecture)
+    4. **Implement in parallel** using background agents
+    5. **Verify with diagnostics** (LSP, tests, linting)
+    6. **Keep working until done** (Ralph Loop, Todo Enforcer)
 
-### Step 2: Deploy your changes
+    You'll see output like:
+    ```
+    [Sisyphus] Analyzing intent: implementation + research
+    [Librarian] Searching JWT best practices...
+    [Oracle] Reviewing security considerations...
+    [Sisyphus] Implementing auth middleware...
+    [Sisyphus] Running tests... ✓
+    [Sisyphus] Task complete. All tests passing.
+    ```
+  </Step>
+</Steps>
 
-<AccordionGroup>
-  <Accordion icon="github" title="Install our GitHub app">
-    Install the Mintlify GitHub app from your [dashboard](https://dashboard.mintlify.com/settings/organization/github-app).
+<Info>
+  **Ultrawork mode** is fully automatic. The agent doesn't stop until the task is complete. No hand-holding. No babysitting.
+</Info>
+
+## Alternative: Prometheus Mode
+
+For complex tasks where you want more control, use Prometheus planning mode:
+
+<Steps>
+  <Step title="Press Tab">
+    In OpenCode, press **Tab** to switch to Prometheus mode.
+  </Step>
+
+  <Step title="Answer interview questions">
+    Prometheus will interview you like a real engineer:
     
-    Our GitHub app automatically deploys your changes to your docs site, so you don't need to manage deployments yourself.
-</Accordion>
-<Accordion icon="palette" title="Update your site name and colors">
-    For a first change, let's update the name and colors of your docs site.
+    ```
+    [Prometheus] What endpoints need authentication?
+    [Prometheus] Should we support refresh tokens?
+    [Prometheus] Any specific JWT libraries to use?
+    ```
 
-    1. Open `docs.json` in your editor.
-    2. Change the `"name"` field to your project name.
-    3. Update the `"colors"` to match your brand.
-    4. Save and see your changes instantly at `http://localhost:3000`.
+    Answer the questions. Prometheus builds a detailed plan.
+  </Step>
 
-    <Tip>Try changing the primary color to see an immediate difference!</Tip>
-  </Accordion>
-</AccordionGroup>
+  <Step title="Review and execute">
+    Once the plan is complete, run:
+    ```
+    /start-work
+    ```
 
-### Step 3: Go live
+    Atlas takes over and executes the plan with specialized subagents.
+  </Step>
+</Steps>
 
-<Accordion icon="rocket" title="Publish your docs">
-  1. Commit and push your changes.
-  2. Your docs will update and be live in moments!
-</Accordion>
+<Tip>
+  Use **Prometheus mode** for multi-day projects, critical production changes, or when you want a documented decision trail.
+</Tip>
 
-## Next steps
+## What Just Happened?
 
-Now that you have your docs running, explore these key features:
+You just experienced multi-model orchestration:
+
+- **Sisyphus** (Claude Opus) orchestrated the work
+- **Librarian** (Gemini Flash) searched documentation  
+- **Oracle** (GPT-5.4) provided architectural guidance
+- **Background agents** ran research and implementation in parallel
+- **Hash-anchored edits** ensured every change was surgical
+- **LSP diagnostics** verified the implementation
+
+All automatically. No model juggling. No manual coordination.
+
+## Next Steps
 
 <CardGroup cols={2}>
-
-<Card title="Write Content" icon="pen-to-square" href="/essentials/markdown">
-  Learn MDX syntax and start writing your documentation.
-</Card>
-
-<Card title="Customize style" icon="palette" href="/essentials/settings">
-  Make your docs match your brand perfectly.
-</Card>
-
-<Card title="Add code examples" icon="square-code" href="/essentials/code">
-  Include syntax-highlighted code blocks.
-</Card>
-
-<Card title="API documentation" icon="code" href="/api-reference/introduction">
-  Auto-generate API docs from OpenAPI specs.
-</Card>
-
+  <Card title="Installation Details" icon="book" href="/get-started/installation">
+    Complete installation guide with provider setup
+  </Card>
+  <Card title="Overview" icon="diagram-project" href="/overview">
+    Learn how agent orchestration works
+  </Card>
+  <Card title="Configuration" icon="sliders" href="/configuration">
+    Customize agents, categories, and features
+  </Card>
+  <Card title="Features" icon="star" href="/features">
+    Explore all 46 hooks and 26 tools
+  </Card>
 </CardGroup>
 
+## Troubleshooting
+
+<AccordionGroup>
+  <Accordion title="Plugin not loading">
+    Check your OpenCode config:
+    ```bash
+    cat ~/.config/opencode/opencode.json
+    ```
+
+    Ensure `"oh-my-opencode"` is in the `plugin` array:
+    ```json
+    {
+      "plugin": ["oh-my-opencode"]
+    }
+    ```
+
+    Restart OpenCode after making changes.
+  </Accordion>
+
+  <Accordion title="Authentication failures">
+    Re-authenticate with your provider:
+    ```bash
+    opencode auth logout  # Clear existing auth
+    opencode auth login   # Re-authenticate
+    ```
+
+    For Claude, ensure you're using **Claude Pro/Max OAuth**, not API keys.
+  </Accordion>
+
+  <Accordion title="Sisyphus not responding">
+    Check which model Sisyphus is using:
+    ```bash
+    cat ~/.config/opencode/oh-my-opencode.jsonc | grep -A 5 sisyphus
+    ```
+
+    If it's not Claude Opus or Kimi K2.5, override in your config:
+    ```jsonc
+    {
+      "agents": {
+        "sisyphus": { "model": "anthropic/claude-opus-4-6" }
+      }
+    }
+    ```
+  </Accordion>
+
+  <Accordion title="Rate limits">
+    Enable multi-account load balancing for Gemini:
+    ```bash
+    opencode auth login  # Add additional Google accounts
+    ```
+
+    The plugin will automatically rotate between accounts when limits are hit.
+  </Accordion>
+</AccordionGroup>
+
 <Note>
-  **Need help?** See our [full documentation](https://mintlify.com/docs) or join our [community](https://mintlify.com/community).
+  For detailed troubleshooting, run `bunx oh-my-opencode doctor` to diagnose common issues.
 </Note>

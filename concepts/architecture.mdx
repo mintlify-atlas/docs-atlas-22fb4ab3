@@ -1,0 +1,399 @@
+---
+title: Architecture Overview
+description: Plugin initialization flow, multi-level config system, and component architecture
+icon: sitemap
+---
+
+Oh My OpenAgent is a TypeScript plugin for OpenCode that extends Claude Code (OpenCode fork) with multi-agent orchestration, 46 lifecycle hooks, 26 tools, and skill/command/MCP systems. The architecture follows a modular, factory-based pattern with 1268 TypeScript files and 160k LOC.
+
+## Initialization Flow
+
+The plugin entry point (`src/index.ts`) orchestrates a 5-step initialization sequence:
+
+<Steps>
+  <Step title="Load Configuration">
+    `loadPluginConfig()` parses JSONC files from user and project directories, merges them recursively, validates with Zod v4, and applies migrations for legacy keys.
+  </Step>
+  
+  <Step title="Create Managers">
+    `createManagers()` initializes four core managers:
+    - **TmuxSessionManager**: Interactive terminal session handling
+    - **BackgroundManager**: Async agent execution (5 concurrent per model/provider)
+    - **SkillMcpManager**: Skill-embedded MCP server lifecycle
+    - **ConfigHandler**: Runtime config loading and caching
+  </Step>
+  
+  <Step title="Create Tools">
+    `createTools()` builds the tool registry:
+    - Creates **SkillContext** (loads user/project skills, resolves browser provider)
+    - Creates **AvailableCategories** (8 built-in + custom categories)
+    - Registers 26 tools via `createToolRegistry()`
+  </Step>
+  
+  <Step title="Create Hooks">
+    `createHooks()` composes 46 hooks across 3 tiers:
+    - **Core hooks (37)**: Session (23) + Tool-Guard (10) + Transform (4)
+    - **Continuation hooks (7)**: Todo enforcement, Atlas orchestrator, Ralph Loop
+    - **Skill hooks (2)**: Category-skill reminder, auto slash-command
+  </Step>
+  
+  <Step title="Create Plugin Interface">
+    `createPluginInterface()` wires up 8 OpenCode hook handlers:
+    - `config`: 6-phase provider/agent/tool/MCP/command loading
+    - `tool`: 26 registered tools
+    - `chat.message`: First-message variant, session setup, keyword detection
+    - `chat.params`: Anthropic effort level adjustment
+    - `chat.headers`: Copilot x-initiator header injection
+    - `event`: Session lifecycle (created, deleted, idle, error)
+    - `tool.execute.before`: Pre-tool guards (file guard, rules injector)
+    - `tool.execute.after`: Post-tool hooks (output truncation, comment checker)
+  </Step>
+</Steps>
+
+### Code Reference
+
+```typescript title="src/index.ts"
+const OhMyOpenCodePlugin: Plugin = async (ctx) => {
+  const pluginConfig = loadPluginConfig(ctx.directory, ctx)
+  const managers = createManagers({ ctx, pluginConfig, ... })
+  const toolsResult = await createTools({ ctx, pluginConfig, managers })
+  const hooks = createHooks({ ctx, pluginConfig, ... })
+  const pluginInterface = createPluginInterface({ ctx, pluginConfig, ... })
+  
+  return pluginInterface
+}
+```
+
+## Multi-Level Configuration System
+
+Configuration is loaded from three sources with deep merge semantics:
+
+```
+Project (.opencode/oh-my-opencode.jsonc)
+  ↓ (merge)
+User (~/.config/opencode/oh-my-opencode.jsonc)
+  ↓ (merge)
+Defaults (Zod schema defaults)
+```
+
+### Merge Rules
+
+<Accordion title="Deep Merge Fields">
+  Fields that are recursively merged:
+  - `agents`: Agent-specific overrides (14 agents × 21 fields each)
+  - `categories`: Domain-specific delegation configs (8 built-in + custom)
+  - `claude_code`: Claude Code compatibility settings
+</Accordion>
+
+<Accordion title="Set Union Fields">
+  Arrays that are concatenated and deduplicated:
+  - `disabled_agents`: Agent blocklist
+  - `disabled_hooks`: Hook blocklist
+  - `disabled_tools`: Tool blocklist
+  - `disabled_mcps`: MCP blocklist
+  - `disabled_skills`: Skill blocklist
+  - `disabled_commands`: Command blocklist
+</Accordion>
+
+<Accordion title="Override Fields">
+  All other fields: project overrides user, user overrides defaults
+</Accordion>
+
+### Validation Pipeline
+
+```typescript title="src/plugin-config.ts"
+loadPluginConfig(directory, ctx)
+  1. User: ~/.config/opencode/oh-my-opencode.jsonc
+  2. Project: .opencode/oh-my-opencode.jsonc
+  3. mergeConfigs(user, project) → deepMerge for agents/categories
+  4. Zod safeParse → defaults for omitted fields
+  5. migrateConfigFile() → legacy key transformation
+```
+
+<Note>
+All config uses **JSONC** (JSON with Comments). The plugin parses comments and trailing commas natively.
+</Note>
+
+## Manager Components
+
+The plugin uses four manager classes to handle stateful operations:
+
+### TmuxSessionManager
+
+**Purpose**: Orchestrates tmux terminal multiplexing for agent sessions
+
+**Responsibilities**:
+- Creates tmux panes for background agents
+- Manages main-vertical/horizontal layouts
+- Handles session cleanup on plugin dispose
+- Tracks parent-child session relationships
+
+**Configuration**: `pluginConfig.tmux`
+- `enabled`: Enable tmux integration
+- `layout`: `main-vertical` or `main-horizontal`
+- `main_pane_size`: Main pane percentage (default 60%)
+- `main_pane_min_width`: Minimum width in columns (default 120)
+- `agent_pane_min_width`: Minimum agent pane width (default 40)
+
+### BackgroundManager
+
+**Purpose**: Manages asynchronous agent execution with concurrency limits
+
+**Responsibilities**:
+- Launches background agents with `run_in_background=true`
+- Enforces concurrency limits (5 per model/provider by default)
+- Polls agent sessions for status updates
+- Notifies parent sessions on completion
+- Handles sync task execution (`run_in_background=false`)
+
+**Configuration**: `pluginConfig.background_task`
+- `maxConcurrentTasksPerModel`: Concurrency limit (default 5)
+- `syncPollTimeoutMs`: Sync task timeout (default 300000ms)
+
+<Note>
+**Design Decision**: Background agents run independently but report back to parent sessions. This enables parallel exploration while maintaining context continuity.
+</Note>
+
+### SkillMcpManager
+
+**Purpose**: Manages lifecycle of skill-embedded MCP servers
+
+**Responsibilities**:
+- Starts MCP servers defined in `SKILL.md` YAML frontmatter
+- Manages stdio and HTTP MCP connections
+- Scopes MCP lifetime to skill activation
+- Cleans up MCP processes on skill deactivation
+
+**Why skill-embedded MCPs?**: Traditional MCPs consume context budget constantly. Skill-embedded MCPs spin up on-demand, scoped to task, and shut down when done.
+
+### ConfigHandler
+
+**Purpose**: Runtime configuration loading and model caching
+
+**Responsibilities**:
+- Loads provider configs at runtime
+- Caches model availability across sessions
+- Resolves model fallback chains
+- Handles model-to-provider mapping
+
+## Hook Composition
+
+Hooks are organized in a 3-tier system:
+
+### Core Hooks (37 total)
+
+```typescript title="src/plugin/hooks/create-core-hooks.ts"
+createSessionHooks()    // 23 hooks
+  - contextWindowMonitor, thinkMode, ralphLoop
+  - modelFallback, runtimeFallback, intentGate
+  - noSisyphusGpt, noHephaestusNonGpt
+  - anthropicEffort, sessionRecovery, startWork
+
+createToolGuardHooks()  // 10 hooks
+  - commentChecker, rulesInjector
+  - writeExistingFileGuard, jsonErrorRecovery
+  - hashlineReadEnhancer, toolOutputTruncator
+
+createTransformHooks()  // 4 hooks
+  - claudeCodeHooks, keywordDetector
+  - contextInjector, thinkingBlockValidator
+```
+
+### Continuation Hooks (7 total)
+
+```typescript title="src/plugin/hooks/create-continuation-hooks.ts"
+createContinuationHooks()
+  - todoContinuationEnforcer: Yanks idle agents back to work
+  - atlas: Todo-list orchestrator
+  - stopContinuationGuard: Prevents runaway loops
+  - ralphLoopActivator: Self-referential loop activation
+  - gptPermissionContinuation: GPT tail continuation
+```
+
+### Skill Hooks (2 total)
+
+```typescript title="src/plugin/hooks/create-skill-hooks.ts"
+createSkillHooks()
+  - categorySkillReminder: Reminds agents of available skills
+  - autoSlashCommand: Auto-activates slash commands
+```
+
+<Note>
+**Safe Hook Pattern**: Each hook is wrapped in a `safeHook()` error boundary. If one hook throws, the chain continues.
+</Note>
+
+## Plugin Lifecycle
+
+<Card title="Lifecycle Events" icon="circle-notch">
+  The plugin handles 4 OpenCode event types:
+  
+  **session.created**
+  - Initializes session state
+  - Configures tmux panes
+  - Applies first-message variants
+  
+  **session.deleted**
+  - Cleans up background tasks
+  - Disposes tmux panes
+  - Releases MCP connections
+  
+  **session.idle**
+  - Triggers continuation hooks
+  - Checks todo completion
+  - Activates Ralph Loop if enabled
+  
+  **session.error**
+  - Logs error to `/tmp/oh-my-opencode.log`
+  - Triggers session recovery
+  - Cleans up orphaned resources
+</Card>
+
+## Module Boundaries
+
+The codebase enforces strict module boundaries via barrel exports:
+
+```
+src/
+├── agents/        # Agent factory functions
+├── hooks/         # 46 hook implementations (45 dirs + 11 files)
+├── tools/         # 26 tool implementations (15 dirs)
+├── features/      # 19 feature modules (background-agent, tmux, etc.)
+├── shared/        # 95+ utilities in 13 categories
+├── config/        # Zod v4 schema system (24 files)
+├── cli/           # CLI commands (install, doctor, run, mcp-oauth)
+├── mcp/           # 3 built-in remote MCPs
+├── plugin/        # 8 OpenCode hook handlers + composition
+└── plugin-handlers/ # 6-phase config loading pipeline
+```
+
+**98 barrel export files** (`index.ts`) establish module boundaries. No cross-module direct imports—all imports go through barrel files.
+
+<Note>
+**Anti-Pattern**: Catch-all files like `utils.ts`, `helpers.ts`, `service.ts` are banned. Every file has a specific purpose.
+</Note>
+
+## Design Patterns
+
+### Factory Pattern
+
+All agents, hooks, and tools use factory functions:
+
+```typescript
+// Agent factory
+const createSisyphusAgent: AgentFactory = (model: string) => ({
+  instructions: "...",
+  model,
+  temperature: 0.1,
+})
+createSisyphusAgent.mode = "all" // primary | subagent | all
+
+// Tool factory
+export function createDelegateTask(options: DelegateTaskToolOptions): ToolDefinition {
+  return {
+    name: "task",
+    description: "...",
+    input_schema: { ... },
+    execute: async (args) => { ... },
+  }
+}
+
+// Hook factory
+export function createCommentChecker(ctx: PluginContext): Hook {
+  return {
+    type: "tool.execute.after",
+    handler: async (input, output) => { ... },
+  }
+}
+```
+
+### Model Resolution (4-Step)
+
+```
+1. Override: User config agent.model
+2. Category-default: Category config model
+3. Provider-fallback: Agent fallback chain
+4. System-default: Global default model
+```
+
+Implemented in `src/agents/builtin-agents/model-resolution.ts`:
+
+```typescript
+applyModelResolution({
+  uiSelectedModel: sisyphusOverride?.model ? undefined : uiSelectedModel,
+  userModel: sisyphusOverride?.model,
+  requirement: AGENT_MODEL_REQUIREMENTS["sisyphus"],
+  availableModels,
+  systemDefaultModel,
+})
+```
+
+### Dependency Injection
+
+Managers, tools, and hooks receive dependencies through factory parameters—no global state:
+
+```typescript
+createHooks({
+  ctx,                    // PluginContext (client, directory)
+  pluginConfig,           // Validated config
+  modelCacheState,        // Shared model cache
+  backgroundManager,      // For background execution
+  isHookEnabled,          // Hook filter function
+  safeHookEnabled,        // Error boundary flag
+  mergedSkills,           // Loaded skills
+  availableSkills,        // Skill metadata
+})
+```
+
+## Build System
+
+```bash
+bun build        # ESM bundle + TypeScript declarations
+bun run build:all # + 12 platform binaries (darwin/linux/windows)
+```
+
+**Build output**:
+- `dist/index.js`: ESM bundle
+- `dist/index.d.ts`: Type declarations
+- `dist/schema.json`: Zod schema JSON (auto-committed to git)
+- `packages/*/dist/`: Platform binaries via `bun compile`
+
+**Externals**: `@ast-grep/napi` (native addon, not bundled)
+
+<Note>
+**Why Bun?** TypeScript runtime with 10x faster builds than tsc. Never use npm/yarn—Bun only.
+</Note>
+
+## Testing Architecture
+
+**Test pattern**: Bun test (`bun:test`), co-located `*.test.ts`, given/when/then style:
+
+```typescript
+describe("#given user has config", () => {
+  describe("#when loading config", () => {
+    it("#then merges user and project", () => { ... })
+  })
+})
+```
+
+**CI test split**:
+- Mock-heavy tests: Isolated processes (prevent mock pollution)
+- Rest: Batch execution
+
+**Test setup**: `test-setup.ts` preloaded via `bunfig.toml`
+
+## Next Steps
+
+<CardGroup cols={2}>
+  <Card title="Agents" icon="robot" href="/concepts/agents">
+    Learn about 11 built-in agents and model resolution
+  </Card>
+  <Card title="Orchestration" icon="diagram-project" href="/concepts/orchestration">
+    Discover how Sisyphus delegates to specialists
+  </Card>
+  <Card title="Hooks System" icon="link" href="/concepts/hooks">
+    Explore 46 lifecycle hooks across 3 tiers
+  </Card>
+  <Card title="Tools" icon="wrench" href="/concepts/tools">
+    Browse 26 built-in tools and create your own
+  </Card>
+</CardGroup>

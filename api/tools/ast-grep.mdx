@@ -1,0 +1,323 @@
+---
+title: "AST-Grep Tool"
+description: "Pattern-based code search using Abstract Syntax Tree matching"
+---
+
+## Overview
+
+AST-Grep tools provide AST-aware code search and replace across 25 programming languages. Unlike text-based search, these tools understand code structure and match patterns syntactically.
+
+## Language Support
+
+Supports **25 languages**:
+
+bash, c, cpp, csharp, css, elixir, go, haskell, html, java, javascript, json, kotlin, lua, nix, php, python, ruby, rust, scala, solidity, swift, typescript, tsx, yaml
+
+## Tools
+
+### ast_grep_search
+
+Search code patterns across the filesystem using AST-aware matching.
+
+<ParamField path="pattern" type="string" required>
+  AST pattern with meta-variables. Must be a complete AST node (valid code syntax).
+  
+  **Meta-variables:**
+  - `$VAR` - matches a single node
+  - `$$$` - matches multiple nodes (variadic)
+</ParamField>
+
+<ParamField path="lang" type="string" required>
+  Target language (one of the 25 supported languages)
+</ParamField>
+
+<ParamField path="paths" type="array">
+  Paths to search (default: current directory)
+</ParamField>
+
+<ParamField path="globs" type="array">
+  Include/exclude globs. Prefix with `!` to exclude.
+  
+  Examples: `["src/**/*.ts", "!**/*.test.ts"]`
+</ParamField>
+
+<ParamField path="context" type="number">
+  Number of context lines to show around each match
+</ParamField>
+
+**Example Usage:**
+
+<CodeGroup>
+
+```typescript Function Search
+ast_grep_search(
+  pattern="export async function $NAME($$$) { $$$ }",
+  lang="typescript",
+  paths=["./src"]
+)
+```
+
+```python Class Search
+ast_grep_search(
+  pattern="class $CLASS($$$):",
+  lang="python",
+  paths=["."],
+  globs=["**/*.py", "!**/test_*.py"]
+)
+```
+
+```javascript Console Logs
+ast_grep_search(
+  pattern="console.log($MSG)",
+  lang="javascript",
+  paths=["./src"],
+  context=2
+)
+```
+
+</CodeGroup>
+
+**Output Format:**
+
+```
+Matches found: 3
+
+/workspace/src/utils/helper.ts:10:0
+  export async function processData(input) {
+    return transform(input)
+  }
+
+/workspace/src/handlers/user.ts:25:2
+  export async function createUser(name, email) {
+    return db.insert({ name, email })
+  }
+```
+
+<Note>
+  Results are limited to 500 matches by default (DEFAULT_MAX_MATCHES)
+</Note>
+
+### ast_grep_replace
+
+Replace code patterns across the filesystem with AST-aware rewriting.
+
+<ParamField path="pattern" type="string" required>
+  AST pattern to match (same syntax as search)
+</ParamField>
+
+<ParamField path="rewrite" type="string" required>
+  Replacement pattern. Can use meta-variables from the match pattern.
+</ParamField>
+
+<ParamField path="lang" type="string" required>
+  Target language
+</ParamField>
+
+<ParamField path="paths" type="array">
+  Paths to search (default: current directory)
+</ParamField>
+
+<ParamField path="globs" type="array">
+  Include/exclude globs
+</ParamField>
+
+<ParamField path="dryRun" type="boolean">
+  Preview changes without applying (default: true)
+</ParamField>
+
+**Example Usage:**
+
+<CodeGroup>
+
+```typescript Replace Logger
+ast_grep_replace(
+  pattern="console.log($MSG)",
+  rewrite="logger.info($MSG)",
+  lang="typescript",
+  paths=["./src"],
+  dryRun=true
+)
+```
+
+```python Update Imports
+ast_grep_replace(
+  pattern="from old_module import $NAME",
+  rewrite="from new_module import $NAME",
+  lang="python",
+  dryRun=false
+)
+```
+
+</CodeGroup>
+
+**Output Format (Dry Run):**
+
+```
+Dry run - 5 replacements found:
+
+/workspace/src/app.ts:10:2
+- console.log(result)
++ logger.info(result)
+
+/workspace/src/utils.ts:23:4
+- console.log(error)
++ logger.info(error)
+
+Use dryRun=false to apply changes.
+```
+
+**Output Format (Applied):**
+
+```
+Applied 5 replacements:
+  /workspace/src/app.ts (2 changes)
+  /workspace/src/utils.ts (3 changes)
+```
+
+<Warning>
+  Always use `dryRun=true` first to preview changes before applying.
+</Warning>
+
+## Pattern Syntax
+
+### Meta-Variables
+
+- **`$VAR`** - Matches a single AST node
+  ```javascript
+  // Pattern: function $NAME($PARAM)
+  // Matches: function hello(name)
+  // $NAME = hello, $PARAM = name
+  ```
+
+- **`$$$`** - Matches multiple nodes (variadic)
+  ```javascript
+  // Pattern: function $NAME($$$) { $$$ }
+  // Matches: function hello(a, b, c) { return a + b + c }
+  ```
+
+### Complete AST Nodes
+
+Patterns must be syntactically valid code:
+
+<CodeGroup>
+
+```typescript ✅ Correct
+// Complete function with body
+export async function $NAME($$$) { $$$ }
+
+// Complete class definition
+class $CLASS {
+  $$$
+}
+```
+
+```typescript ❌ Incorrect
+// Incomplete - missing body
+export async function $NAME
+
+// Incomplete - missing braces
+class $CLASS
+```
+
+</CodeGroup>
+
+## Common Patterns
+
+### JavaScript/TypeScript
+
+```typescript
+// Find all async functions
+pattern="async function $NAME($$$) { $$$ }"
+
+// Find React components
+pattern="function $NAME($PROPS) { return $$$ }"
+
+// Find arrow functions
+pattern="const $NAME = ($$$) => $$$"
+```
+
+### Python
+
+```python
+# Find all class definitions
+pattern="class $CLASS($$$):"
+
+# Find async functions
+pattern="async def $FUNC($$$):"
+
+# Find decorators
+pattern="@$DECORATOR\ndef $FUNC($$$):"
+```
+
+### Go
+
+```go
+// Find function declarations
+pattern="func $NAME($$$) $$$ { $$$ }"
+
+// Find struct definitions
+pattern="type $NAME struct { $$$ }"
+```
+
+## Error Hints
+
+AST-Grep provides helpful hints when patterns don't match:
+
+### Python Colon Warning
+
+```
+Hint: Remove trailing colon. Try: "class MyClass($$$)"
+```
+
+### JavaScript Function Warning
+
+```
+Hint: Function patterns need params and body. Try "function $NAME($$$) { $$$ }"
+```
+
+## Performance
+
+- **Timeout**: 300 seconds (5 minutes) default
+- **Max Output**: 1 MB default
+- **Max Matches**: 500 default
+
+## Implementation Details
+
+### CLI Binary
+
+AST-Grep uses the `ast-grep` (sg) CLI binary:
+
+- Auto-downloaded on first use
+- Stored in plugin directory
+- Platform-specific binaries (darwin/linux/windows)
+
+### NAPI Languages
+
+5 languages have native Node.js bindings for better performance:
+
+- html
+- javascript
+- tsx
+- css
+- typescript
+
+## File Extension Mapping
+
+Each language maps to specific file extensions:
+
+```typescript
+bash: [".bash", ".sh", ".zsh", ".bats"]
+javascript: [".js", ".jsx", ".mjs", ".cjs"]
+typescript: [".ts", ".cts", ".mts"]
+python: [".py", ".pyi"]
+rust: [".rs"]
+// ... and more
+```
+
+## Notes
+
+- AST-Grep understands code structure, not just text
+- Patterns must be syntactically valid code
+- Meta-variables capture matched nodes
+- Always preview with `dryRun=true` before replacing
+- Search results are sorted by modification time

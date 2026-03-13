@@ -1,0 +1,611 @@
+---
+title: "Creating Custom Skills"
+description: "Build domain-specific skills with embedded MCP servers"
+---
+
+## Overview
+
+Skills are agent specializations defined in `SKILL.md` files. They provide:
+
+- Domain-specific system instructions
+- Embedded MCP servers (spun up on-demand)
+- Scoped tool permissions
+- Reusable agent behaviors
+
+Skills are loaded when agents need them, keeping context lean.
+
+## Skill Locations
+
+<CardGroup cols={2}>
+  <Card title="User Skills" icon="user">
+    `~/.config/opencode/skills/*/SKILL.md`
+    
+    Personal skills across all projects
+  </Card>
+  <Card title="Project Skills" icon="folder">
+    `.opencode/skills/*/SKILL.md`
+    
+    Project-specific skills
+  </Card>
+</CardGroup>
+
+## Skill Structure
+
+A skill is a directory with a `SKILL.md` file:
+
+```
+.opencode/skills/
+└── my-skill/
+    ├── SKILL.md          # Skill definition
+    ├── templates/        # Optional templates
+    └── scripts/          # Optional scripts
+```
+
+## SKILL.md Format
+
+```markdown SKILL.md
+# My Skill Name
+
+Description of what this skill does.
+
+## When to Use
+
+- Condition 1
+- Condition 2
+
+## Instructions
+
+Detailed instructions for the agent when this skill is loaded.
+
+### Step-by-Step
+
+1. First do this
+2. Then do that
+3. Finally verify
+
+## Tools
+
+- tool_name: How to use it
+- another_tool: When to use it
+
+## Examples
+
+```typescript
+// Example code
+```
+
+## MCP Servers
+
+```yaml
+mcp:
+  my-service:
+    command: node
+    args:
+      - /path/to/server.js
+    env:
+      API_KEY: ${MY_API_KEY}
+```
+```
+
+## Built-in Skills
+
+Oh My OpenAgent includes 3 built-in skills:
+
+### playwright
+
+Browser automation and testing:
+
+```typescript
+// From src/features/builtin-skills/skills/playwright/SKILL.md
+```
+
+**What it provides:**
+- Playwright test patterns
+- Browser automation workflows
+- Visual regression testing
+- Accessibility testing
+
+**When to use:**
+- Frontend testing
+- E2E workflows
+- Browser automation
+
+### git-master
+
+Atomic commits and rebase surgery:
+
+```typescript
+// From src/features/builtin-skills/skills/git-master/SKILL.md
+```
+
+**What it provides:**
+- Atomic commit patterns
+- Interactive rebase workflows
+- Commit message conventions
+- Git conflict resolution
+
+**When to use:**
+- Complex git operations
+- Commit history cleanup
+- Squashing commits
+
+### frontend-ui-ux
+
+Design-first UI development:
+
+```typescript
+// From src/features/builtin-skills/skills/frontend-ui-ux/SKILL.md
+```
+
+**What it provides:**
+- Component design patterns
+- Accessibility guidelines
+- Responsive design principles
+- Design system integration
+
+**When to use:**
+- UI component development
+- Design system work
+- Accessibility improvements
+
+## Creating a Skill
+
+<Steps>
+  <Step title="Create skill directory">
+    ```bash
+    mkdir -p .opencode/skills/my-skill
+    cd .opencode/skills/my-skill
+    ```
+  </Step>
+  
+  <Step title="Write SKILL.md">
+    ```markdown SKILL.md
+    # Data Analysis Skill
+    
+    Specialized in statistical analysis and data visualization.
+    
+    ## When to Use
+    
+    - Analyzing CSV/JSON data
+    - Statistical computations
+    - Data visualization
+    - Pandas/NumPy operations
+    
+    ## Instructions
+    
+    When analyzing data:
+    1. Load data with pandas
+    2. Explore with .info(), .describe()
+    3. Clean missing values
+    4. Visualize distributions
+    5. Report findings
+    
+    ## Tools
+    
+    - bash: Run Python scripts
+    - read: Inspect data files
+    - write: Generate reports
+    
+    ## Examples
+    
+    ```python
+    import pandas as pd
+    df = pd.read_csv('data.csv')
+    df.describe()
+    ```
+    ```
+  </Step>
+  
+  <Step title="Test the skill">
+    ```bash
+    /skill data-analysis
+    Analyze sales_data.csv
+    ```
+  </Step>
+</Steps>
+
+## Skill with MCP Server
+
+Embedded MCP servers spin up on-demand:
+
+```markdown SKILL.md
+# GitHub Skill
+
+Interact with GitHub repositories.
+
+## Instructions
+
+Use the github MCP server for:
+- Creating issues
+- Managing PRs
+- Searching repositories
+
+## MCP Servers
+
+```yaml
+mcp:
+  github:
+    command: npx
+    args:
+      - "-y"
+      - "@modelcontextprotocol/server-github"
+    env:
+      GITHUB_PERSONAL_ACCESS_TOKEN: ${GITHUB_TOKEN}
+```
+```
+
+**What happens:**
+1. Agent loads `github` skill
+2. MCP server starts: `npx -y @modelcontextprotocol/server-github`
+3. Agent gets GitHub tools (create_issue, create_pull_request, etc.)
+4. Server shuts down when skill unloads
+
+<Info>
+See [MCP Integration](/guides/mcp-integration) for server configuration details.
+</Info>
+
+## Skill Configuration
+
+Assign skills to agents or categories:
+
+### Agent-Level Skills
+
+```jsonc .opencode/oh-my-opencode.jsonc
+{
+  "agents": {
+    "feature-builder": {
+      "skills": ["playwright", "git-master"]
+    }
+  }
+}
+```
+
+### Category-Level Skills
+
+```jsonc
+{
+  "categories": {
+    "visual-engineering": {
+      "skills": ["frontend-ui-ux"]
+    },
+    "data-analysis": {
+      "skills": ["data-science"]
+    }
+  }
+}
+```
+
+### Manual Skill Loading
+
+Load skills mid-session:
+
+```bash
+/skill playwright
+# Skill loaded, MCP server started
+
+Write E2E tests for the checkout flow
+```
+
+## Example Skills
+
+<Tabs>
+  <Tab title="API Testing">
+    ```markdown .opencode/skills/api-testing/SKILL.md
+    # API Testing Skill
+    
+    Test REST APIs with curl and assertions.
+    
+    ## When to Use
+    
+    - Testing API endpoints
+    - Validating responses
+    - Load testing
+    
+    ## Instructions
+    
+    1. Send request with curl
+    2. Parse JSON response
+    3. Assert expected fields
+    4. Check status codes
+    5. Verify error handling
+    
+    ## Examples
+    
+    ```bash
+    curl -X POST https://api.example.com/users \
+      -H "Content-Type: application/json" \
+      -d '{"name":"test"}' \
+      | jq '.id'
+    ```
+    
+    ## Tools
+    
+    - bash: Run curl commands
+    - read: Inspect API specs
+    ```
+  </Tab>
+  
+  <Tab title="Database">
+    ```markdown .opencode/skills/database/SKILL.md
+    # Database Skill
+    
+    Interact with PostgreSQL/MySQL databases.
+    
+    ## When to Use
+    
+    - Writing migrations
+    - Querying data
+    - Schema changes
+    
+    ## Instructions
+    
+    1. Review existing schema
+    2. Write migration files
+    3. Test locally
+    4. Add rollback
+    
+    ## MCP Servers
+    
+    ```yaml
+    mcp:
+      postgres:
+        command: npx
+        args:
+          - "-y"
+          - "@modelcontextprotocol/server-postgres"
+        env:
+          POSTGRES_URL: ${DATABASE_URL}
+    ```
+    
+    ## Tools
+    
+    - bash: Run migrations
+    - read: Inspect schema files
+    ```
+  </Tab>
+  
+  <Tab title="Docker">
+    ```markdown .opencode/skills/docker/SKILL.md
+    # Docker Skill
+    
+    Work with Docker containers and compose.
+    
+    ## When to Use
+    
+    - Creating Dockerfiles
+    - Managing containers
+    - Docker Compose setup
+    
+    ## Instructions
+    
+    1. Write multi-stage Dockerfile
+    2. Optimize layer caching
+    3. Use .dockerignore
+    4. Add healthchecks
+    5. Set resource limits
+    
+    ## Examples
+    
+    ```dockerfile
+    FROM node:20-alpine AS builder
+    WORKDIR /app
+    COPY package*.json ./
+    RUN npm ci
+    COPY . .
+    RUN npm run build
+    
+    FROM node:20-alpine
+    WORKDIR /app
+    COPY --from=builder /app/dist ./dist
+    CMD ["node", "dist/index.js"]
+    ```
+    ```
+  </Tab>
+  
+  <Tab title="Security">
+    ```markdown .opencode/skills/security-audit/SKILL.md
+    # Security Audit Skill
+    
+    Review code for common vulnerabilities.
+    
+    ## When to Use
+    
+    - Pre-deployment review
+    - Security-critical changes
+    - Dependency updates
+    
+    ## Instructions
+    
+    Check for:
+    - SQL injection (parameterized queries?)
+    - XSS (input sanitization?)
+    - CSRF (tokens present?)
+    - Auth bypass (permission checks?)
+    - Secrets exposure (credentials hardcoded?)
+    - Dependency vulnerabilities (npm audit)
+    
+    ## Tools
+    
+    - grep: Search for patterns
+    - ast_grep: Find vulnerable code
+    - bash: Run security scanners
+    ```
+  </Tab>
+</Tabs>
+
+## Skill Best Practices
+
+<Accordion title="Clear Activation Criteria">
+  Specify when the skill should be used:
+  
+  ```markdown
+  ## When to Use
+  
+  - User mentions "Playwright" or "E2E tests"
+  - Task involves browser automation
+  - Visual regression testing needed
+  ```
+</Accordion>
+
+<Accordion title="Step-by-Step Instructions">
+  Break down complex workflows:
+  
+  ```markdown
+  ## Instructions
+  
+  1. First, do X
+  2. Then, verify Y
+  3. Finally, clean up Z
+  ```
+</Accordion>
+
+<Accordion title="Tool Integration">
+  List specific tools and how to use them:
+  
+  ```markdown
+  ## Tools
+  
+  - lsp_rename: Refactor across files
+  - ast_grep: Find patterns
+  - bash: Run tests
+  ```
+</Accordion>
+
+<Accordion title="Real Examples">
+  Include working code examples in your SKILL.md:
+  
+  Show actual working code that agents can copy and adapt.
+</Accordion>
+
+## Skill Loading
+
+Skills are loaded in three ways:
+
+1. **Auto-load**: Agent/category configuration
+2. **Manual**: `/skill skill-name` command
+3. **Dynamic**: Agent detects skill keywords in context
+
+### Auto-Load Example
+
+```jsonc
+{
+  "categories": {
+    "visual-engineering": {
+      "skills": ["frontend-ui-ux"]  // Auto-loads
+    }
+  }
+}
+```
+
+When Sisyphus delegates to `visual-engineering`, the `frontend-ui-ux` skill loads automatically.
+
+### Manual Load Example
+
+```bash
+/skill playwright
+# Skill loaded
+
+Write tests for the login page
+```
+
+### Dynamic Load
+
+Some agents detect skill keywords:
+
+```bash
+Use Playwright to test the checkout flow
+# Agent detects "Playwright" and loads skill
+```
+
+## MCP Server Management
+
+Skills can embed MCP servers that:
+
+- Start on-demand when skill loads
+- Provide additional tools to the agent
+- Shut down when skill unloads
+- Keep context window clean
+
+**Example:**
+
+```yaml
+mcp:
+  slack:
+    command: npx
+    args:
+      - "-y"
+      - "@modelcontextprotocol/server-slack"
+    env:
+      SLACK_BOT_TOKEN: ${SLACK_BOT_TOKEN}
+      SLACK_TEAM_ID: ${SLACK_TEAM_ID}
+```
+
+Agent gets Slack tools:
+- `slack_list_channels`
+- `slack_post_message`
+- `slack_reply_to_thread`
+
+<Note>
+See [MCP Integration](/guides/mcp-integration) for server syntax and examples.
+</Note>
+
+## Troubleshooting
+
+<Accordion title="Skill not loading">
+  **Cause**: Invalid SKILL.md or missing directory
+  
+  **Check**:
+  ```bash
+  oh-my-opencode doctor
+  ```
+  
+  Verify skill directory structure:
+  ```
+  .opencode/skills/my-skill/SKILL.md
+  ```
+</Accordion>
+
+<Accordion title="MCP server fails to start">
+  **Cause**: Command not found or missing env vars
+  
+  **Check logs**:
+  ```bash
+  tail -f /tmp/oh-my-opencode.log
+  ```
+  
+  Verify:
+  - Command exists (`which npx`)
+  - Env vars set (`echo $GITHUB_TOKEN`)
+</Accordion>
+
+<Accordion title="Skill instructions ignored">
+  **Cause**: Skill not in agent's loaded skills
+  
+  **Verify**:
+  ```bash
+  /skill my-skill
+  # Explicitly load it
+  ```
+  
+  Or add to agent config:
+  ```jsonc
+  { "agents": { "agent-name": { "skills": ["my-skill"] } } }
+  ```
+</Accordion>
+
+## Next Steps
+
+<CardGroup cols={2}>
+  <Card title="MCP Integration" icon="plug" href="/guides/mcp-integration">
+    Configure MCP servers for skills
+  </Card>
+  <Card title="Custom Agents" icon="robot" href="/guides/custom-agents">
+    Assign skills to custom agents
+  </Card>
+  <Card title="Built-in Skills" icon="star" href="/concepts/agents">
+    Learn from existing skills
+  </Card>
+  <Card title="Configuration" icon="gear" href="/guides/configuration">
+    Skill configuration options
+  </Card>
+</CardGroup>

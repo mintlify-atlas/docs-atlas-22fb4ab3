@@ -1,0 +1,360 @@
+---
+title: Category Configuration
+description: Configure task categories and their model requirements
+---
+
+## Overview
+
+Categories define specialized task execution contexts with specific models, prompts, and behaviors. The `task` tool delegates work to categories, each optimized for different types of work.
+
+## Built-in Categories
+
+Oh My OpenAgent includes 8 built-in categories:
+
+<Accordion title="visual-engineering">
+  **Frontend, UI/UX, design, styling, animation**
+  
+  **Default Model**: `google/gemini-3.1-pro`  
+  **Variant**: `high`  
+  
+  **Specialization**: Design system workflow enforcement, visual consistency, component patterns
+  
+  **Key Behaviors**:
+  - Mandatory design system analysis before any visual work
+  - Enforces token-based colors, spacing, typography
+  - Rejects hardcoded values and arbitrary styles
+  - Builds design system if none exists
+</Accordion>
+
+<Accordion title="ultrabrain">
+  **Deep logical reasoning and complex architecture**
+  
+  **Default Model**: `openai/gpt-5.4`  
+  **Variant**: `xhigh`  
+  
+  **Specialization**: Strategic thinking, system design, complex problem-solving
+  
+  **Key Behaviors**:
+  - Code style matching via codebase exploration
+  - Simplicity bias: least complex solution
+  - Effort estimates (Quick/Short/Medium/Large)
+  - Signals when advanced approach warranted
+</Accordion>
+
+<Accordion title="deep">
+  **Goal-oriented autonomous problem-solving**
+  
+  **Default Model**: `openai/gpt-5.3-codex`  
+  **Variant**: `medium`  
+  
+  **Specialization**: Autonomous execution, thorough research, hairy problems
+  
+  **Key Behaviors**:
+  - Silent extensive exploration (5-15 minutes normal)
+  - No clarifying questions - figures it out
+  - Comprehensive solutions over quick patches
+  - Minimal status updates, result-focused
+</Accordion>
+
+<Accordion title="artistry">
+  **Complex problem-solving with creative approaches**
+  
+  **Default Model**: `google/gemini-3.1-pro`  
+  **Variant**: `high`  
+  
+  **Specialization**: Exceptional creativity, unconventional solutions
+  
+  **Key Behaviors**:
+  - Push beyond conventional boundaries
+  - Surprise and delight with novel combinations
+  - Embrace ambiguity and experimentation
+  - Rich detail and vivid expression
+</Accordion>
+
+<Accordion title="quick">
+  **Trivial tasks - single file changes, typo fixes**
+  
+  **Default Model**: `anthropic/claude-haiku-4-5`  
+  
+  **Specialization**: Fast, focused, minimal overhead
+  
+  **Key Behaviors**:
+  - Minimal viable implementation
+  - Skip unnecessary abstractions
+  - Direct and concise
+  - No over-engineering
+  
+  **Caller Warning**: Uses less capable model - prompts must be exhaustively explicit with atomic steps.
+</Accordion>
+
+<Accordion title="unspecified-low">
+  **Moderate-effort tasks that don't fit other categories**
+  
+  **Default Model**: `anthropic/claude-sonnet-4-6`  
+  
+  **Specialization**: General-purpose moderate work
+  
+  **Selection Gate**: Only use if task truly doesn't fit any other category.
+</Accordion>
+
+<Accordion title="unspecified-high">
+  **High-effort tasks that don't fit other categories**
+  
+  **Default Model**: `anthropic/claude-opus-4-6`  
+  **Variant**: `max`  
+  
+  **Specialization**: Complex unclassifiable work
+  
+  **Selection Gate**: Must be genuinely unclassifiable AND high-effort.
+</Accordion>
+
+<Accordion title="writing">
+  **Documentation, prose, technical writing**
+  
+  **Default Model**: `kimi-for-coding/k2p5`  
+  
+  **Specialization**: Clear, engaging prose
+  
+  **Anti-AI-Slop Rules**:
+  - NEVER use em/en dashes (— –)
+  - Remove AI phrases: "delve", "leverage", "utilize", "robust"
+  - Plain words: "use" not "utilize", "start" not "commence"
+  - Natural contractions: "don't" not "do not"
+  - Vary sentence length
+  - No consecutive sentences starting with same word
+</Accordion>
+
+## Category Schema
+
+<ParamField path="description" type="string" optional>
+  Human-readable description shown in task delegation prompts
+</ParamField>
+
+<ParamField path="model" type="string" optional>
+  Model to use for this category (e.g., `"anthropic/claude-opus-4-6"`)
+</ParamField>
+
+<ParamField path="fallback_models" type="string | string[]" optional>
+  Fallback model chain:
+  ```json
+  "fallback_models": ["gpt-5.4", "gemini-3.1-pro"]
+  ```
+</ParamField>
+
+<ParamField path="variant" type="string" optional>
+  Model variant: `"low"`, `"medium"`, `"high"`, `"xhigh"`, `"max"`
+</ParamField>
+
+<ParamField path="temperature" type="number" optional>
+  Temperature (0-2). Default varies by category.
+</ParamField>
+
+<ParamField path="top_p" type="number" optional>
+  Nucleus sampling (0-1)
+</ParamField>
+
+<ParamField path="maxTokens" type="number" optional>
+  Maximum response tokens
+</ParamField>
+
+<ParamField path="thinking" type="object" optional>
+  Extended thinking (Anthropic):
+  ```json
+  "thinking": {
+    "type": "enabled",
+    "budgetTokens": 10000
+  }
+  ```
+</ParamField>
+
+<ParamField path="reasoningEffort" type="'low' | 'medium' | 'high' | 'xhigh'" optional>
+  Reasoning effort (OpenAI)
+</ParamField>
+
+<ParamField path="textVerbosity" type="'low' | 'medium' | 'high'" optional>
+  Text verbosity level
+</ParamField>
+
+<ParamField path="tools" type="Record<string, boolean>" optional>
+  Enable/disable tools:
+  ```json
+  "tools": {
+    "bash": false,
+    "write": true
+  }
+  ```
+</ParamField>
+
+<ParamField path="prompt_append" type="string" optional>
+  Additional prompt appended to category system prompt
+</ParamField>
+
+<ParamField path="max_prompt_tokens" type="number" optional>
+  Maximum prompt tokens (positive integer)
+</ParamField>
+
+<ParamField path="is_unstable_agent" type="boolean" optional>
+  Mark as unstable - forces background mode for monitoring. Auto-enabled for gemini/minimax models.
+</ParamField>
+
+<ParamField path="disable" type="boolean" default="false">
+  Disable this category from task delegation
+</ParamField>
+
+## Category Model Requirements
+
+Categories map to specific model capabilities:
+
+| Category | Required Capability | Model Examples |
+|----------|-------------------|----------------|
+| visual-engineering | Vision/multimodal | gemini-3.1-pro, gpt-5.4 |
+| ultrabrain | Advanced reasoning | gpt-5.4 xhigh, claude-opus-4-6 max |
+| deep | Long context | gpt-5.3-codex, claude-opus-4-6 |
+| artistry | Creative generation | gemini-3.1-pro, claude-opus |
+| quick | Fast inference | claude-haiku-4-5, gpt-5-nano |
+| writing | Text generation | kimi-k2p5, claude-sonnet |
+
+## Custom Categories
+
+You can define custom categories in your config:
+
+<CodeGroup>
+```json Custom Category
+{
+  "categories": {
+    "database-optimization": {
+      "description": "SQL optimization and database tuning",
+      "model": "openai/gpt-5.4",
+      "variant": "high",
+      "temperature": 0.0,
+      "prompt_append": "You are an expert database administrator specializing in PostgreSQL performance optimization.",
+      "tools": {
+        "bash": true,
+        "write": false
+      }
+    }
+  }
+}
+```
+
+```json Override Built-in Category
+{
+  "categories": {
+    "quick": {
+      "model": "anthropic/claude-haiku-4-5",
+      "temperature": 0.0,
+      "maxTokens": 2000,
+      "prompt_append": "Be even more concise than usual."
+    }
+  }
+}
+```
+
+```json Multiple Custom Categories
+{
+  "categories": {
+    "security-audit": {
+      "description": "Security vulnerability analysis",
+      "model": "anthropic/claude-opus-4-6",
+      "variant": "max",
+      "temperature": 0.05,
+      "thinking": {
+        "type": "enabled",
+        "budgetTokens": 15000
+      }
+    },
+    "refactoring": {
+      "description": "Code refactoring and cleanup",
+      "model": "openai/gpt-5.3-codex",
+      "variant": "medium",
+      "temperature": 0.1,
+      "tools": {
+        "lsp_rename": true,
+        "ast_grep_replace": true
+      }
+    },
+    "testing": {
+      "description": "Test writing and coverage",
+      "model": "anthropic/claude-sonnet-4-6",
+      "temperature": 0.2,
+      "prompt_append": "file://./docs/testing-standards.md"
+    }
+  }
+}
+```
+</CodeGroup>
+
+## Using Categories
+
+Delegate to categories using the `task` tool:
+
+```typescript
+task(
+  description="Optimize database queries",
+  category="database-optimization",
+  prompt="Review and optimize the slow queries in src/db/users.ts"
+)
+```
+
+## Category Resolution
+
+When resolving a category:
+
+1. Check user-defined categories in config
+2. Fall back to built-in 8 categories
+3. Resolve model from category config
+4. Check model availability
+5. Use fallback chain if primary model unavailable
+
+## Unstable Agents
+
+Categories using unreliable models (gemini, minimax, free tiers) are automatically marked as `is_unstable_agent`. This:
+
+- Forces background execution mode
+- Enables babysitting hook monitoring
+- Provides timeout and error recovery
+
+## Complete Example
+
+```json
+{
+  "categories": {
+    "visual-engineering": {
+      "model": "google/gemini-3.1-pro",
+      "variant": "high",
+      "temperature": 0.15,
+      "maxTokens": 8000,
+      "prompt_append": "Our design system uses Tailwind CSS with custom spacing scale."
+    },
+    "ultrabrain": {
+      "model": "openai/gpt-5.4",
+      "variant": "xhigh",
+      "temperature": 0.1,
+      "thinking": {
+        "type": "enabled",
+        "budgetTokens": 20000
+      },
+      "fallback_models": [
+        "anthropic/claude-opus-4-6",
+        "google/gemini-3.1-pro"
+      ]
+    },
+    "quick": {
+      "model": "anthropic/claude-haiku-4-5",
+      "temperature": 0.0,
+      "maxTokens": 2000
+    },
+    "api-development": {
+      "description": "REST API design and implementation",
+      "model": "openai/gpt-5.3-codex",
+      "variant": "medium",
+      "temperature": 0.1,
+      "prompt_append": "file://./docs/api-standards.md",
+      "tools": {
+        "bash": true,
+        "lsp_symbols": true
+      }
+    }
+  }
+}
+```

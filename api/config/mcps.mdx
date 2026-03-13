@@ -1,0 +1,423 @@
+---
+title: MCP Configuration
+description: Configure the 3-tier MCP system with built-in, Claude Code, and skill-embedded MCPs
+---
+
+## Overview
+
+Oh My OpenAgent uses a 3-tier MCP (Model Context Protocol) system:
+
+1. **Built-in MCPs**: 3 remote HTTP MCPs (websearch, context7, grep_app)
+2. **Claude Code MCPs**: User's `.mcp.json` with `${VAR}` expansion
+3. **Skill-embedded MCPs**: YAML-defined MCPs bundled with skills
+
+## Tier 1: Built-in MCPs
+
+Three remote HTTP MCPs are available by default:
+
+### websearch
+
+<Accordion title="Websearch MCP Configuration">
+  **Purpose**: Web search using Exa or Tavily
+  
+  **Default Provider**: Exa (`mcp.exa.ai`)
+  
+  **Environment Variables**:
+  - `EXA_API_KEY` (optional for Exa)
+  - `TAVILY_API_KEY` (required for Tavily)
+  
+  **Configuration**:
+  ```json
+  {
+    "websearch": {
+      "provider": "exa" | "tavily"
+    }
+  }
+  ```
+  
+  **Exa Setup** (Default):
+  ```bash
+  # Optional - works without key but better with
+  export EXA_API_KEY="your-exa-key"
+  ```
+  
+  **Tavily Setup**:
+  ```bash
+  export TAVILY_API_KEY="your-tavily-key"
+  ```
+  ```json
+  {
+    "websearch": {
+      "provider": "tavily"
+    }
+  }
+  ```
+  
+  **URL Format**:
+  - Exa: `https://mcp.exa.ai/mcp?tools=web_search_exa&exaApiKey={key}`
+  - Tavily: `https://mcp.tavily.com/mcp/` (Bearer auth)
+</Accordion>
+
+### context7
+
+<Accordion title="Context7 MCP Configuration">
+  **Purpose**: Library documentation search
+  
+  **URL**: `https://mcp.context7.com/mcp`
+  
+  **Environment Variables**:
+  - `CONTEXT7_API_KEY` (optional)
+  
+  **Setup**:
+  ```bash
+  # Optional - works without key
+  export CONTEXT7_API_KEY="your-context7-key"
+  ```
+  
+  **Authentication**: Bearer token header (if key provided)
+  
+  **OAuth**: Disabled (uses API key, not OAuth)
+</Accordion>
+
+### grep_app
+
+<Accordion title="Grep.app MCP Configuration">
+  **Purpose**: GitHub code search
+  
+  **URL**: `https://mcp.grep.app`
+  
+  **Environment Variables**: None
+  
+  **Authentication**: Not required
+  
+  **OAuth**: Disabled
+</Accordion>
+
+## Disabling Built-in MCPs
+
+You can disable built-in MCPs in two ways:
+
+<CodeGroup>
+```json Method 1: disabled_mcps Array
+{
+  "disabled_mcps": ["websearch", "context7", "grep_app"]
+}
+```
+
+```json Method 2: enabled Flag
+{
+  "websearch": {
+    "provider": "exa"
+  },
+  "disabled_mcps": ["websearch"]
+}
+```
+</CodeGroup>
+
+## Tier 2: Claude Code MCPs
+
+Oh My OpenAgent integrates with your existing Claude Code `.mcp.json` configuration.
+
+### .mcp.json Location
+
+The plugin automatically loads MCPs from:
+- `~/.config/opencode/.mcp.json`
+- Environment variable expansion via `${VAR}` syntax
+
+### Example .mcp.json
+
+<CodeGroup>
+```json Stdio MCP
+{
+  "mcpServers": {
+    "filesystem": {
+      "type": "stdio",
+      "command": "npx",
+      "args": ["-y", "@modelcontextprotocol/server-filesystem", "/Users/you/projects"],
+      "env": {
+        "NODE_ENV": "production"
+      }
+    }
+  }
+}
+```
+
+```json Remote MCP with Auth
+{
+  "mcpServers": {
+    "custom-api": {
+      "type": "remote",
+      "url": "https://api.example.com/mcp",
+      "headers": {
+        "Authorization": "Bearer ${CUSTOM_API_KEY}"
+      }
+    }
+  }
+}
+```
+
+```json Environment Variable Expansion
+{
+  "mcpServers": {
+    "database": {
+      "type": "stdio",
+      "command": "${HOME}/.local/bin/db-mcp",
+      "args": ["--host", "${DB_HOST}", "--port", "${DB_PORT}"],
+      "env": {
+        "DB_PASSWORD": "${DB_PASSWORD}"
+      }
+    }
+  }
+}
+```
+</CodeGroup>
+
+### Variable Expansion
+
+The plugin expands `${VAR}` references in:
+- `command` field
+- `args` array
+- `env` object
+- `headers` object
+- `url` field
+
+## Tier 3: Skill-embedded MCPs
+
+Skills can bundle their own MCPs using YAML frontmatter in `SKILL.md`.
+
+### Skill MCP Format
+
+<CodeGroup>
+```yaml Stdio MCP in Skill
+---
+mcp:
+  servers:
+    playwright:
+      type: stdio
+      command: npx
+      args:
+        - "-y"
+        - "@modelcontextprotocol/server-playwright"
+      env:
+        PLAYWRIGHT_BROWSERS_PATH: "${HOME}/.cache/ms-playwright"
+---
+
+# Playwright Skill
+
+This skill uses the Playwright MCP server...
+```
+
+```yaml Remote MCP in Skill
+---
+mcp:
+  servers:
+    custom-api:
+      type: remote
+      url: https://mcp.example.com/api
+      headers:
+        X-API-Key: "${CUSTOM_MCP_KEY}"
+---
+
+# Custom API Skill
+
+This skill connects to a custom MCP server...
+```
+
+```yaml Multiple MCPs in Skill
+---
+mcp:
+  servers:
+    browser:
+      type: stdio
+      command: node
+      args:
+        - "${HOME}/.local/share/opencode/mcps/browser-server.js"
+    screenshot:
+      type: remote
+      url: https://screenshot.example.com/mcp
+      oauth: true
+---
+
+# Multi-MCP Skill
+
+Combines local and remote MCPs...
+```
+</CodeGroup>
+
+### Skill MCP Management
+
+Skill MCPs are managed by `SkillMcpManager`:
+
+1. **Loading**: MCPs are parsed from skill YAML when skill loads
+2. **Lifecycle**: Start when skill is used, stop when unloaded
+3. **Isolation**: Each skill's MCPs are isolated to that skill's context
+4. **Cleanup**: Automatically stopped when skill unloads
+
+### Skill MCP Schema
+
+```yaml
+mcp:
+  servers:
+    {server_name}:
+      type: stdio | remote
+      # Stdio fields
+      command: string
+      args: string[]
+      env: Record<string, string>
+      # Remote fields
+      url: string
+      headers: Record<string, string>
+      oauth: boolean
+```
+
+## MCP Server Configuration
+
+### Stdio MCP
+
+<ParamField path="type" type="'stdio'" required>
+  Server uses standard input/output
+</ParamField>
+
+<ParamField path="command" type="string" required>
+  Executable command (supports `${VAR}` expansion)
+</ParamField>
+
+<ParamField path="args" type="string[]" optional>
+  Command arguments (each supports `${VAR}` expansion)
+</ParamField>
+
+<ParamField path="env" type="Record<string, string>" optional>
+  Environment variables (values support `${VAR}` expansion)
+</ParamField>
+
+### Remote MCP
+
+<ParamField path="type" type="'remote'" required>
+  Server uses HTTP protocol
+</ParamField>
+
+<ParamField path="url" type="string" required>
+  Server URL (supports `${VAR}` expansion)
+</ParamField>
+
+<ParamField path="headers" type="Record<string, string>" optional>
+  HTTP headers (values support `${VAR}` expansion)
+</ParamField>
+
+<ParamField path="oauth" type="boolean" default="false">
+  Enable OAuth authentication
+</ParamField>
+
+<ParamField path="enabled" type="boolean" default="true">
+  Enable/disable this server
+</ParamField>
+
+## Complete Example
+
+<CodeGroup>
+```json Plugin Config
+{
+  "websearch": {
+    "provider": "exa"
+  },
+  "disabled_mcps": ["grep_app"],
+  "skills": {
+    "sources": ["~/.opencode/skills"],
+    "recursive": true
+  }
+}
+```
+
+```json .mcp.json
+{
+  "mcpServers": {
+    "filesystem": {
+      "type": "stdio",
+      "command": "npx",
+      "args": ["-y", "@modelcontextprotocol/server-filesystem", "${PROJECT_ROOT}"],
+      "env": {
+        "NODE_ENV": "production"
+      }
+    },
+    "database": {
+      "type": "remote",
+      "url": "https://db-mcp.example.com",
+      "headers": {
+        "Authorization": "Bearer ${DB_MCP_TOKEN}"
+      }
+    }
+  }
+}
+```
+
+```yaml Skill SKILL.md
+---
+mcp:
+  servers:
+    playwright:
+      type: stdio
+      command: npx
+      args:
+        - "-y"
+        - "@modelcontextprotocol/server-playwright"
+---
+
+# Playwright Automation Skill
+
+Provides browser automation via Playwright MCP.
+```
+
+```bash Environment Setup
+# Built-in MCPs
+export EXA_API_KEY="exa_key_here"
+export CONTEXT7_API_KEY="context7_key_here"
+
+# Claude Code MCPs
+export PROJECT_ROOT="/Users/you/projects"
+export DB_MCP_TOKEN="token_here"
+
+# Skill MCPs use same env vars
+```
+</CodeGroup>
+
+## MCP Resolution Order
+
+When a tool from an MCP is called:
+
+1. Check Tier 3 (skill-embedded) first
+2. Check Tier 2 (Claude Code .mcp.json)
+3. Check Tier 1 (built-in)
+4. Error if not found
+
+## OAuth MCPs
+
+For MCPs requiring OAuth:
+
+```bash
+bunx oh-my-opencode mcp-oauth
+```
+
+This launches an interactive OAuth flow for remote MCPs.
+
+## Debugging MCPs
+
+MCP loading is logged to `/tmp/oh-my-opencode.log`:
+
+```bash
+tail -f /tmp/oh-my-opencode.log | grep MCP
+```
+
+Look for:
+- MCP server startup
+- Tool registration
+- Connection errors
+- OAuth flows
+
+## Best Practices
+
+1. **Use Built-in MCPs**: Start with websearch, context7, grep_app before adding custom
+2. **Environment Variables**: Always use `${VAR}` for secrets, never hardcode
+3. **Skill Isolation**: Bundle MCPs with skills for portability
+4. **Disable Unused**: Disable MCPs you don't need to reduce overhead
+5. **OAuth Setup**: Run `mcp-oauth` before first use of OAuth MCPs
+6. **Health Checks**: Monitor `/tmp/oh-my-opencode.log` for connection issues

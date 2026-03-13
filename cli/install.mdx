@@ -1,0 +1,390 @@
+---
+title: "oh-my-opencode install"
+description: "Interactive setup command for configuring oh-my-opencode with model providers and API keys"
+---
+
+## Overview
+
+The `install` command provides an interactive (TUI) or non-interactive (CLI) setup wizard for configuring oh-my-opencode. It detects existing configurations, prompts for model provider subscriptions, generates optimized fallback chains, and registers the plugin with OpenCode.
+
+## Usage
+
+```bash
+bunx oh-my-opencode install [options]
+```
+
+## Interactive Mode (Default)
+
+Run without flags for the full interactive experience:
+
+```bash
+bunx oh-my-opencode install
+```
+
+<Steps>
+  <Step title="OpenCode Detection">
+    The installer checks for an existing OpenCode binary and displays the version.
+    
+    ```
+    ✓ OpenCode 1.0.150 [OK]
+    ```
+    
+    <Note>
+      If OpenCode is not found, the installer will continue but warn you to install it from https://opencode.ai/docs
+    </Note>
+  </Step>
+  
+  <Step title="Provider Selection">
+    You'll be prompted to select which model providers you have access to:
+    
+    - **Claude** (Anthropic): Claude Pro or Claude Max 20 subscription
+    - **OpenAI/ChatGPT**: OpenAI API or ChatGPT Plus/Pro subscription
+    - **Gemini** (Google): Gemini API access
+    - **GitHub Copilot**: Active Copilot subscription
+    - **OpenCode Zen**: OpenCode platform models
+    - **Z.ai Coding Plan**: Z.ai subscription with GLM-5 access
+    - **Kimi For Coding**: Kimi API access
+    - **OpenCode Go**: OpenCode Go subscription
+  </Step>
+  
+  <Step title="Configuration Generation">
+    Based on your selections, the installer generates an optimized configuration with:
+    
+    - Agent-specific model assignments
+    - Category-specific model defaults
+    - Multi-level fallback chains
+    - Provider priority ordering
+  </Step>
+  
+  <Step title="Plugin Registration">
+    The installer adds oh-my-opencode to your OpenCode plugins configuration:
+    
+    ```
+    ✓ Plugin added to ~/.config/opencode/plugins.json
+    ```
+  </Step>
+  
+  <Step title="Config File Creation">
+    Your configuration is written to:
+    
+    ```
+    ✓ Config written to ~/.config/opencode/oh-my-opencode.jsonc
+    ```
+  </Step>
+</Steps>
+
+## Non-Interactive Mode
+
+For CI/CD or automated setups, use flags to specify all options:
+
+```bash
+bunx oh-my-opencode install --no-tui \
+  --claude=max20 \
+  --openai=yes \
+  --gemini=yes \
+  --copilot=no
+```
+
+<Note>
+  In non-interactive mode, **all required flags must be provided**. Missing flags will cause the installation to fail.
+</Note>
+
+## Options
+
+<ParamField path="--no-tui" type="boolean" default="false">
+  Run in non-interactive mode. Requires all provider options to be specified.
+</ParamField>
+
+<ParamField path="--claude" type="enum">
+  Claude subscription level.
+  
+  - `no` - No Claude access
+  - `yes` - Claude Pro subscription
+  - `max20` - Claude Max 20 subscription (best performance)
+</ParamField>
+
+<ParamField path="--openai" type="enum" default="no">
+  OpenAI/ChatGPT subscription.
+  
+  - `no` - No OpenAI access
+  - `yes` - OpenAI API or ChatGPT Plus/Pro
+</ParamField>
+
+<ParamField path="--gemini" type="enum">
+  Google Gemini integration.
+  
+  - `no` - No Gemini access
+  - `yes` - Gemini API enabled
+</ParamField>
+
+<ParamField path="--copilot" type="enum">
+  GitHub Copilot subscription.
+  
+  - `no` - No Copilot access
+  - `yes` - Active Copilot subscription
+</ParamField>
+
+<ParamField path="--opencode-zen" type="enum" default="no">
+  OpenCode Zen platform models.
+  
+  - `no` - Disabled
+  - `yes` - Use OpenCode Zen models as fallback
+</ParamField>
+
+<ParamField path="--zai-coding-plan" type="enum" default="no">
+  Z.ai Coding Plan subscription.
+  
+  - `no` - No Z.ai access
+  - `yes` - Z.ai GLM-5 available
+</ParamField>
+
+<ParamField path="--kimi-for-coding" type="enum" default="no">
+  Kimi For Coding subscription.
+  
+  - `no` - No Kimi access
+  - `yes` - Kimi k2p5 model available
+</ParamField>
+
+<ParamField path="--opencode-go" type="enum" default="no">
+  OpenCode Go subscription.
+  
+  - `no` - No OpenCode Go access
+  - `yes` - OpenCode Go models available
+</ParamField>
+
+<ParamField path="--skip-auth" type="boolean" default="false">
+  Skip the post-install authentication hints. Useful for automated setups.
+</ParamField>
+
+## Examples
+
+### Interactive Install (Recommended)
+
+```bash
+bunx oh-my-opencode install
+```
+
+### Claude Max 20 with OpenAI
+
+```bash
+bunx oh-my-opencode install --no-tui \
+  --claude=max20 \
+  --openai=yes \
+  --gemini=no \
+  --copilot=no
+```
+
+### Copilot + OpenCode Zen (Budget Setup)
+
+```bash
+bunx oh-my-opencode install --no-tui \
+  --claude=no \
+  --gemini=no \
+  --copilot=yes \
+  --opencode-zen=yes
+```
+
+### Full Stack (All Providers)
+
+```bash
+bunx oh-my-opencode install --no-tui \
+  --claude=max20 \
+  --openai=yes \
+  --gemini=yes \
+  --copilot=yes \
+  --opencode-zen=yes
+```
+
+## Output
+
+### Successful Installation
+
+```
+╭ oMoMoMoMo... 
+│
+○  Checking OpenCode installation
+│  ✓ OpenCode 1.0.150 [OK]
+│
+○  Adding oh-my-opencode to OpenCode config
+│  ✓ Plugin added to ~/.config/opencode/plugins.json
+│
+○  Writing oh-my-opencode configuration
+│  ✓ Config written to ~/.config/opencode/oh-my-opencode.jsonc
+│
+├─ Installation Complete
+│
+│  Providers: Claude Max 20, OpenAI, Gemini
+│  Agents: 11 configured
+│  Categories: 8 configured
+│  Fallback chain: Claude → OpenAI → Gemini → OpenCode Zen
+│
+└  Installation complete!
+   Run opencode to start!
+
+╭ The Magic Word
+│
+│  Include ultrawork (or ulw) in your prompt.
+│  All features work like magic—parallel agents, background tasks,
+│  deep exploration, and relentless execution until completion.
+│
+╰
+
+Authenticate Your Providers
+
+   Run opencode auth login and select:
+   • Anthropic → Claude Pro/Max
+   • OpenAI → ChatGPT
+   • Google → Gemini
+```
+
+### Update Existing Configuration
+
+If you run `install` again, it detects existing configuration and offers to update it:
+
+```
+╭ oMoMoMoMo... Update 
+│
+│  Existing configuration detected: Claude=max20, Gemini=yes
+│
+```
+
+## Post-Install Steps
+
+<Steps>
+  <Step title="Authenticate Providers">
+    After installation, authenticate with your model providers:
+    
+    ```bash
+    opencode auth login
+    ```
+    
+    Select the providers you configured during installation (Anthropic, OpenAI, Google, GitHub).
+  </Step>
+  
+  <Step title="Verify Installation">
+    Run the doctor command to verify everything is set up correctly:
+    
+    ```bash
+    bunx oh-my-opencode doctor
+    ```
+  </Step>
+  
+  <Step title="Start Coding">
+    Launch OpenCode and include the magic word `ultrawork` or `ulw` in your prompt:
+    
+    ```bash
+    opencode
+    ```
+    
+    Then type: `"ulw: Build a REST API with authentication"`
+  </Step>
+</Steps>
+
+## Configuration Files
+
+The installer creates or updates these files:
+
+### Plugin Registration
+
+`~/.config/opencode/plugins.json` or `.opencode/plugins.json`
+
+```json
+{
+  "plugins": [
+    "oh-my-opencode@3.11.0"
+  ]
+}
+```
+
+### Oh My OpenCode Configuration
+
+`~/.config/opencode/oh-my-opencode.jsonc`
+
+```jsonc
+{
+  // Provider configurations
+  "claude_code": {
+    "has_claude_max_20": true,
+    "has_openai": true,
+    "has_gemini": true
+  },
+  
+  // Agent overrides
+  "agents": {
+    "sisyphus": {
+      "model": "anthropic/claude-opus-4-6"
+    },
+    "hephaestus": {
+      "model": "openai/gpt-5.4"
+    }
+  },
+  
+  // Category defaults
+  "categories": {
+    "code-understanding": {
+      "model": "anthropic/claude-sonnet-4-6"
+    }
+  }
+}
+```
+
+## Model Provider Priority
+
+The installer configures model fallback chains based on your provider availability:
+
+**Priority Order** (highest to lowest):
+
+1. **Native Providers** - Claude, OpenAI, Gemini (best performance)
+2. **GitHub Copilot** - github-copilot/ models (good fallback)
+3. **OpenCode Zen** - opencode/ models (free fallback)
+4. **Z.ai Coding Plan** - zai-coding-plan/glm-5 (visual-engineering)
+5. **Kimi For Coding** - kimi-for-coding/k2p5 (Sisyphus/Prometheus fallback)
+
+<Note>
+  **Sisyphus agent is STRONGLY optimized for Claude Opus 4.5.** Without Claude, you may experience significantly degraded performance in orchestration quality, tool selection, and task completion reliability.
+</Note>
+
+## Troubleshooting
+
+### OpenCode Binary Not Found
+
+```
+OpenCode binary not found [!]
+```
+
+**Solution**: Install OpenCode from https://opencode.ai/docs. The plugin will be configured, but you need OpenCode to use it.
+
+### Plugin Registration Failed
+
+```
+Failed to add plugin: Permission denied
+```
+
+**Solution**: Check file permissions on `~/.config/opencode/` directory:
+
+```bash
+chmod 755 ~/.config/opencode/
+```
+
+### TTY Required Error
+
+```
+Error: Interactive installer requires a TTY. Use --non-interactive...
+```
+
+**Solution**: You're running in a non-TTY environment (CI/CD, Docker, etc.). Use non-interactive mode:
+
+```bash
+bunx oh-my-opencode install --no-tui --claude=yes --openai=yes ...
+```
+
+## Exit Codes
+
+- **0** - Installation successful
+- **1** - Installation failed (see error message)
+
+## Related Commands
+
+- [`doctor`](/cli/doctor) - Verify installation health
+- [`run`](/cli/run) - Execute non-interactive sessions
+- [`mcp-oauth`](/cli/mcp-oauth) - Configure MCP OAuth tokens

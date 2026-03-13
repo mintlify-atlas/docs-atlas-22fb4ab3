@@ -1,0 +1,451 @@
+---
+title: "oh-my-opencode run"
+description: "Non-interactive session execution for automation, CI/CD, and batch processing"
+---
+
+## Overview
+
+The `run` command executes OpenCode sessions non-interactively, making it ideal for automation, CI/CD pipelines, and batch processing. Unlike the standard `opencode run`, this command enforces **completion guarantees**: it waits until all todos are completed and all background tasks are idle.
+
+## Usage
+
+```bash
+bunx oh-my-opencode run <message> [options]
+```
+
+## Basic Examples
+
+### Simple Task Execution
+
+```bash
+bunx oh-my-opencode run "Fix the bug in index.ts"
+```
+
+### With Specific Agent
+
+```bash
+bunx oh-my-opencode run --agent Hephaestus "Refactor the API layer"
+```
+
+### CI/CD Integration
+
+```bash
+bunx oh-my-opencode run --json "Run tests and fix failures" | jq .sessionId
+```
+
+## Arguments
+
+<ParamField path="message" type="string" required>
+  The prompt/instruction to send to the agent. This is the task you want OpenCode to complete.
+  
+  ```bash
+  bunx oh-my-opencode run "Implement authentication"
+  ```
+</ParamField>
+
+## Options
+
+<ParamField path="-a, --agent" type="string">
+  Specify which agent to use for the session.
+  
+  **Resolution order**:
+  1. `--agent` flag
+  2. `OPENCODE_DEFAULT_AGENT` environment variable
+  3. `default_run_agent` in config
+  4. `Sisyphus` (default)
+  
+  ```bash
+  bunx oh-my-opencode run --agent Prometheus "Optimize performance"
+  ```
+  
+  Available core agents:
+  - `Sisyphus` - General-purpose orchestrator (default)
+  - `Hephaestus` - Code refactoring and architecture
+  - `Prometheus` - Performance optimization
+  - `Atlas` - Project structure and documentation
+</ParamField>
+
+<ParamField path="-m, --model" type="string">
+  Override the model for this session. Must be in `provider/model` format.
+  
+  ```bash
+  bunx oh-my-opencode run --model anthropic/claude-sonnet-4 "Review code"
+  bunx oh-my-opencode run --model openai/gpt-5.4 "Generate tests"
+  ```
+</ParamField>
+
+<ParamField path="-d, --directory" type="string">
+  Set the working directory for the session.
+  
+  ```bash
+  bunx oh-my-opencode run --directory /path/to/project "Build feature"
+  ```
+  
+  Defaults to current working directory.
+</ParamField>
+
+<ParamField path="-p, --port" type="number">
+  Specify the OpenCode server port. If the port is already in use, the command will attach to the existing server.
+  
+  ```bash
+  bunx oh-my-opencode run --port 4321 "Fix the bug"
+  ```
+  
+  <Note>
+    Cannot be used with `--attach`. If port is in use, automatically attaches.
+  </Note>
+</ParamField>
+
+<ParamField path="--attach" type="string">
+  Attach to an existing OpenCode server by URL instead of starting a new one.
+  
+  ```bash
+  bunx oh-my-opencode run --attach http://127.0.0.1:4321 "Continue work"
+  ```
+  
+  <Note>
+    Cannot be used with `--port`.
+  </Note>
+</ParamField>
+
+<ParamField path="--session-id" type="string">
+  Resume an existing session instead of creating a new one.
+  
+  ```bash
+  bunx oh-my-opencode run --session-id ses_abc123 "Continue the work"
+  ```
+  
+  Useful for continuing interrupted sessions or adding follow-up tasks.
+</ParamField>
+
+<ParamField path="--on-complete" type="string">
+  Execute a shell command after the session completes. Useful for notifications or post-processing.
+  
+  ```bash
+  bunx oh-my-opencode run --on-complete "notify-send 'Done'" "Build feature"
+  bunx oh-my-opencode run --on-complete "./deploy.sh" "Fix production bug"
+  ```
+  
+  The command receives these environment variables:
+  - `OPENCODE_SESSION_ID` - Session identifier
+  - `OPENCODE_EXIT_CODE` - Final exit code (0 = success)
+  - `OPENCODE_DURATION_MS` - Session duration in milliseconds
+  - `OPENCODE_MESSAGE_COUNT` - Number of messages exchanged
+</ParamField>
+
+<ParamField path="--json" type="boolean" default="false">
+  Output structured JSON result to stdout. Useful for scripting and automation.
+  
+  ```bash
+  bunx oh-my-opencode run --json "Fix bug" > result.json
+  ```
+  
+  <CodeGroup>
+  ```json Success Output
+  {
+    "sessionId": "ses_abc123def456",
+    "success": true,
+    "durationMs": 45230,
+    "messageCount": 8,
+    "summary": "Fixed authentication bug in login.ts by..."
+  }
+  ```
+  
+  ```json Error Output
+  {
+    "sessionId": "ses_abc123def456",
+    "success": false,
+    "durationMs": 12340,
+    "messageCount": 3,
+    "summary": "Error: Unable to access file"
+  }
+  ```
+  </CodeGroup>
+</ParamField>
+
+<ParamField path="--no-timestamp" type="boolean" default="false">
+  Disable timestamp prefix in run output. Useful for cleaner logs.
+  
+  ```bash
+  bunx oh-my-opencode run --no-timestamp "Fix bug"
+  ```
+</ParamField>
+
+<ParamField path="--verbose" type="boolean" default="false">
+  Show full event stream including internal events. By default, only messages and tool executions are shown.
+  
+  ```bash
+  bunx oh-my-opencode run --verbose "Debug issue"
+  ```
+</ParamField>
+
+## Completion Behavior
+
+Unlike `opencode run`, this command waits until:
+
+1. **All todos are completed or cancelled** - No pending or in-progress tasks remain
+2. **All background tasks are idle** - No child sessions are running
+
+This ensures true task completion before exiting.
+
+## Output Examples
+
+### Standard Output
+
+```bash
+$ bunx oh-my-opencode run "Fix ESLint errors in src/"
+[2026-03-13 10:23:45] Session: ses_abc123def456
+[2026-03-13 10:23:45] Model: anthropic/claude-opus-4-6
+[2026-03-13 10:23:46] Sisyphus: I'll scan the src/ directory and fix all ESLint errors.
+[2026-03-13 10:23:47] ► grep pattern="eslint-disable" include="src/**/*.ts"
+[2026-03-13 10:23:48] Found 12 ESLint errors across 5 files.
+[2026-03-13 10:23:49] ► edit file=src/utils.ts
+[2026-03-13 10:23:51] Fixed 3 errors in utils.ts
+[2026-03-13 10:23:52] ► bash command="npm run lint -- --fix"
+[2026-03-13 10:23:55] ✓ All ESLint errors resolved
+[2026-03-13 10:23:56] Session completed successfully
+```
+
+### JSON Output
+
+```bash
+$ bunx oh-my-opencode run --json "Fix bug" | jq
+```
+
+```json
+{
+  "sessionId": "ses_abc123def456",
+  "success": true,
+  "durationMs": 45230,
+  "messageCount": 8,
+  "summary": "Fixed authentication bug in login.ts by adding null check"
+}
+```
+
+### Verbose Output
+
+```bash
+$ bunx oh-my-opencode run --verbose "Fix bug"
+[2026-03-13 10:23:45] Session: ses_abc123def456
+[2026-03-13 10:23:45] Event: session.created
+[2026-03-13 10:23:45] Event: message.start
+[2026-03-13 10:23:46] Event: content.start
+[2026-03-13 10:23:46] Sisyphus: I'll investigate the bug.
+[2026-03-13 10:23:46] Event: content.delta
+[2026-03-13 10:23:47] Event: tool.start (id=tool_001)
+[2026-03-13 10:23:47] ► read file=src/index.ts
+...
+```
+
+## Use Cases
+
+### CI/CD Pipeline
+
+```yaml GitHub Actions
+name: Fix Issues
+on: [push]
+jobs:
+  auto-fix:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v1
+      - name: Auto-fix issues
+        run: |
+          bunx oh-my-opencode run --json "Fix all TypeScript errors" > result.json
+          if [ $(jq -r .success result.json) = "true" ]; then
+            git add .
+            git commit -m "Auto-fix: $(jq -r .summary result.json)"
+            git push
+          fi
+```
+
+### Cron Job
+
+```bash
+#!/bin/bash
+# Daily code quality check
+0 2 * * * cd /path/to/project && \
+  bunx oh-my-opencode run \
+    --on-complete "mail -s 'Code Check Complete' admin@example.com" \
+    "Run linters and fix issues"
+```
+
+### Local Automation
+
+```bash
+#!/bin/bash
+# Quick fix script
+set -e
+
+echo "Running auto-fix..."
+bunx oh-my-opencode run \
+  --agent Sisyphus \
+  --model anthropic/claude-sonnet-4 \
+  --json \
+  "Fix all linting errors and update tests" > /tmp/result.json
+
+if [ $(jq -r .success /tmp/result.json) = "true" ]; then
+  echo "✓ Auto-fix completed successfully"
+  jq -r .summary /tmp/result.json
+else
+  echo "✗ Auto-fix failed"
+  exit 1
+fi
+```
+
+### Multi-Step Pipeline
+
+```bash
+#!/bin/bash
+# Build, test, and deploy pipeline
+
+SESSION_ID=$(bunx oh-my-opencode run --json "Build the project" | jq -r .sessionId)
+
+bunx oh-my-opencode run \
+  --session-id "$SESSION_ID" \
+  --json \
+  "Run all tests" > test-result.json
+
+if [ $(jq -r .success test-result.json) = "true" ]; then
+  bunx oh-my-opencode run \
+    --session-id "$SESSION_ID" \
+    --on-complete "./notify-slack.sh" \
+    "Deploy to production"
+fi
+```
+
+## Agent Resolution
+
+The agent is resolved in this priority order:
+
+1. **CLI Flag**: `--agent Hephaestus`
+2. **Environment Variable**: `OPENCODE_DEFAULT_AGENT=Prometheus`
+3. **Config File**: `default_run_agent` in `oh-my-opencode.jsonc`
+4. **Default**: `Sisyphus`
+
+```bash
+# Override via environment
+export OPENCODE_DEFAULT_AGENT=Hephaestus
+bunx oh-my-opencode run "Refactor code"  # Uses Hephaestus
+
+# Override via flag (highest priority)
+bunx oh-my-opencode run --agent Atlas "Generate docs"  # Uses Atlas
+```
+
+## Model Resolution
+
+When `--model` is provided:
+
+```bash
+bunx oh-my-opencode run --model anthropic/claude-opus-4-6 "Complex task"
+```
+
+The model override applies to the session. Without `--model`, the agent uses its configured model chain from `oh-my-opencode.jsonc`.
+
+## Exit Codes
+
+- **0** - Session completed successfully (all todos done, no errors)
+- **1** - Session failed (errors, exceptions, or task failures)
+- **130** - Interrupted by user (SIGINT/Ctrl+C)
+
+## Interrupting Execution
+
+Press `Ctrl+C` to gracefully stop a running session:
+
+```
+^C
+Interrupted. Shutting down...
+```
+
+The command will:
+1. Stop the event stream
+2. Clean up the server connection
+3. Exit with code 130
+
+## Environment Variables
+
+<ParamField path="OPENCODE_DEFAULT_AGENT" type="string">
+  Set the default agent for `run` commands.
+  
+  ```bash
+  export OPENCODE_DEFAULT_AGENT=Hephaestus
+  ```
+</ParamField>
+
+<ParamField path="OPENCODE_CLI_RUN_MODE" type="string">
+  Automatically set to `"true"` by the `run` command. Internal use only.
+</ParamField>
+
+## Differences from `opencode run`
+
+| Feature | `opencode run` | `oh-my-opencode run` |
+|---------|----------------|----------------------|
+| Completion guarantee | Exits on first response | Waits for all todos + background tasks |
+| Background tasks | Not monitored | Fully tracked and awaited |
+| Todo enforcement | Not enforced | All todos must complete |
+| JSON output | Not available | `--json` flag supported |
+| Agent resolution | Basic | Multi-level (flag → env → config) |
+| Model override | Not available | `--model` flag supported |
+| Session resume | Not available | `--session-id` supported |
+| On-complete hooks | Not available | `--on-complete` supported |
+
+## Troubleshooting
+
+### Session Hangs
+
+If a session appears to hang, it's likely waiting for:
+- Pending todos to complete
+- Background tasks (child sessions) to finish
+
+Use `--verbose` to see what's happening:
+
+```bash
+bunx oh-my-opencode run --verbose "Task"
+```
+
+### Port Already in Use
+
+```
+Error: Port 4321 is already in use
+```
+
+Either attach to the existing server or use a different port:
+
+```bash
+bunx oh-my-opencode run --attach http://127.0.0.1:4321 "Task"
+# OR
+bunx oh-my-opencode run --port 4322 "Task"
+```
+
+### Model Not Available
+
+```
+Error: Model anthropic/claude-opus-4-6 not available
+```
+
+Check model availability:
+
+```bash
+opencode models
+```
+
+Ensure you've authenticated with the provider:
+
+```bash
+opencode auth login
+```
+
+### Agent Disabled
+
+```
+Requested agent "Sisyphus" is disabled. Falling back to "Hephaestus".
+```
+
+The requested agent is in `disabled_agents` config. The command automatically falls back to the first enabled core agent.
+
+## Related Commands
+
+- [`install`](/cli/install) - Configure oh-my-opencode
+- [`doctor`](/cli/doctor) - Diagnose issues
+- [`mcp-oauth`](/cli/mcp-oauth) - Manage MCP OAuth tokens

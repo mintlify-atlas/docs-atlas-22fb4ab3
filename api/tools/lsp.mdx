@@ -1,0 +1,281 @@
+---
+title: "LSP Tools"
+description: "Language Server Protocol integration for code intelligence"
+---
+
+## Overview
+
+Oh My OpenAgent provides 6 LSP tools for code refactoring, navigation, and diagnostics. These tools integrate with 40+ language servers to provide IDE-like code intelligence.
+
+**Custom Implementation**: This is a full LSP client stack that manages server processes, opens files, and forwards requests. It does NOT delegate to OpenCode's built-in LSP.
+
+## Available Tools
+
+### lsp_goto_definition
+
+Jump to the definition of a symbol at a specific location.
+
+<ParamField path="filePath" type="string" required>
+  Absolute path to the source file
+</ParamField>
+
+<ParamField path="line" type="number" required>
+  Line number (1-based)
+</ParamField>
+
+<ParamField path="character" type="number" required>
+  Character position (0-based)
+</ParamField>
+
+**Example Usage:**
+
+```typescript
+lsp_goto_definition(
+  filePath="/workspace/src/utils/helper.ts",
+  line=10,
+  character=5
+)
+```
+
+**Output Format:**
+
+```
+/workspace/src/core/types.ts:42:0-42:10
+```
+
+### lsp_find_references
+
+Find all usages/references of a symbol across the entire workspace.
+
+<ParamField path="filePath" type="string" required>
+  Absolute path to the source file
+</ParamField>
+
+<ParamField path="line" type="number" required>
+  Line number (1-based)
+</ParamField>
+
+<ParamField path="character" type="number" required>
+  Character position (0-based)
+</ParamField>
+
+<ParamField path="includeDeclaration" type="boolean">
+  Include the declaration itself in results (default: true)
+</ParamField>
+
+**Example Usage:**
+
+```typescript
+lsp_find_references(
+  filePath="/workspace/src/utils/helper.ts",
+  line=10,
+  character=5,
+  includeDeclaration=true
+)
+```
+
+**Output Format:**
+
+```
+Found 15 references (showing first 100):
+/workspace/src/app.ts:23:10-23:16
+/workspace/src/handlers/process.ts:45:2-45:8
+...
+```
+
+<Note>
+  Results are limited to 100 references by default (DEFAULT_MAX_REFERENCES)
+</Note>
+
+### lsp_diagnostics
+
+Get errors, warnings, and hints from the language server BEFORE running a build.
+
+<ParamField path="filePath" type="string" required>
+  Absolute path to the file or directory
+</ParamField>
+
+<ParamField path="severity" type="enum">
+  Filter by severity level: `error`, `warning`, `information`, `hint`, `all`
+</ParamField>
+
+<ParamField path="extension" type="string">
+  Required if filePath is a directory. Examples: `.ts`, `.py`, `.go`
+</ParamField>
+
+**Example Usage:**
+
+<CodeGroup>
+
+```typescript Single File
+lsp_diagnostics(
+  filePath="/workspace/src/utils/helper.ts",
+  severity="error"
+)
+```
+
+```typescript Directory Scan
+lsp_diagnostics(
+  filePath="/workspace/src",
+  extension=".ts",
+  severity="all"
+)
+```
+
+</CodeGroup>
+
+**Output Format:**
+
+```
+Found 3 diagnostics (showing first 100):
+
+[error] /workspace/src/utils/helper.ts:10:5
+  Property 'name' does not exist on type 'User'
+
+[warning] /workspace/src/app.ts:23:0
+  Unused variable 'result'
+```
+
+### lsp_prepare_rename
+
+Check if a rename operation is valid before applying it. Use BEFORE `lsp_rename`.
+
+<ParamField path="filePath" type="string" required>
+  Absolute path to the source file
+</ParamField>
+
+<ParamField path="line" type="number" required>
+  Line number (1-based)
+</ParamField>
+
+<ParamField path="character" type="number" required>
+  Character position (0-based)
+</ParamField>
+
+**Example Usage:**
+
+```typescript
+lsp_prepare_rename(
+  filePath="/workspace/src/utils/helper.ts",
+  line=10,
+  character=5
+)
+```
+
+**Output Format:**
+
+```
+Rename allowed: 'oldName' at 10:5-10:12
+```
+
+### lsp_rename
+
+Rename a symbol across the entire workspace. **APPLIES changes to all files.**
+
+<ParamField path="filePath" type="string" required>
+  Absolute path to the source file
+</ParamField>
+
+<ParamField path="line" type="number" required>
+  Line number (1-based)
+</ParamField>
+
+<ParamField path="character" type="number" required>
+  Character position (0-based)
+</ParamField>
+
+<ParamField path="newName" type="string" required>
+  New symbol name
+</ParamField>
+
+**Example Usage:**
+
+```typescript
+lsp_rename(
+  filePath="/workspace/src/utils/helper.ts",
+  line=10,
+  character=5,
+  newName="processData"
+)
+```
+
+**Output Format:**
+
+```
+Renamed 'oldName' → 'processData'
+Modified 8 files:
+  /workspace/src/utils/helper.ts (3 changes)
+  /workspace/src/app.ts (2 changes)
+  ...
+```
+
+<Warning>
+  This tool IMMEDIATELY applies changes to disk. Use `lsp_prepare_rename` first to validate.
+</Warning>
+
+## Language Support
+
+The LSP tools support 40+ language servers including:
+
+- **TypeScript/JavaScript**: typescript-language-server
+- **Python**: pyright, pylsp
+- **Go**: gopls
+- **Rust**: rust-analyzer
+- **Java**: jdtls
+- **C/C++**: clangd
+- **Ruby**: solargraph
+- **PHP**: intelephense
+- And many more...
+
+## Server Resolution
+
+When you call an LSP tool:
+
+1. File extension (e.g., `.ts`) is mapped to language ID (`typescript`)
+2. Language ID is resolved to server configuration
+3. User config (`.opencode/lsp.json`) is checked first
+4. Falls back to built-in server definitions
+5. Server binary existence is verified
+6. LSP server process is spawned
+7. File is opened via `didOpen` notification
+8. 1-second delay for server initialization
+9. LSP request is sent and response formatted
+
+## Custom Server Configuration
+
+You can override server configurations in `.opencode/lsp.json`:
+
+```json
+{
+  "servers": {
+    "typescript": {
+      "command": ["typescript-language-server", "--stdio"],
+      "extensions": [".ts", ".tsx", ".js", ".jsx"]
+    }
+  }
+}
+```
+
+## Architecture
+
+```
+Tools (6 ToolDefinitions)
+  ↓ uses
+LspClientWrapper
+  ↓ wraps
+LSPClient (file tracking, document sync)
+  ↓ extends
+LSPClientConnection (JSON-RPC layer)
+  ↓ uses
+LSPClientTransport (stdin/stdout framing)
+  ↓ talks to
+LSPProcess (spawns server binary)
+```
+
+## Notes
+
+- Files must be opened via `didOpen` before any LSP request
+- 1-second initialization delay after opening files
+- Server processes are cleaned up on exit
+- Temporary directories for some servers are auto-cleaned
+- Synced with OpenCode's built-in server definitions

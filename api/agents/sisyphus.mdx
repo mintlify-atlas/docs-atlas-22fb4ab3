@@ -1,0 +1,315 @@
+---
+title: "Sisyphus Agent"
+description: "Main orchestrator agent with delegation capabilities"
+---
+
+## Overview
+
+Sisyphus is the main orchestration agent in Oh My OpenAgent. Named after the Greek figure who rolls a boulder uphill every day, this agent embodies the daily grind of software engineering with senior-level expertise and strategic delegation capabilities.
+
+<Note>
+  **Identity**: SF Bay Area engineer. Work, delegate, verify, ship. No AI slop.
+</Note>
+
+## Core Characteristics
+
+<ParamField path="mode" type="string" default="all">
+  Available in both primary and subagent contexts
+</ParamField>
+
+<ParamField path="description" type="string">
+  Powerful AI orchestrator. Plans obsessively with todos, assesses search complexity before exploration, delegates strategically via category+skills combinations. Uses explore for internal code (parallel-friendly), librarian for external docs.
+</ParamField>
+
+## Model Configuration
+
+### Primary Model
+
+<CodeGroup>
+```typescript Default Models
+// Primary model with fallback chain
+const models = [
+  "claude-opus-4-6",      // Primary
+  "kimi-k2.5",            // Fallback 1
+  "gpt-5.4",              // Fallback 2
+  "glm-5"                 // Fallback 3
+];
+```
+
+```typescript Configuration
+const config = {
+  model: "claude-opus-4-6",
+  temperature: 0.1,
+  maxTokens: 64000,
+  color: "#00CED1",
+  reasoningEffort: "medium" // GPT models only
+};
+```
+</CodeGroup>
+
+### Model-Specific Adaptations
+
+<Accordion title="GPT-5.4 Variant">
+  Uses specialized prompt with:
+  - `reasoningEffort: "medium"`
+  - Enhanced task management instructions
+  - Principle-driven output structure
+</Accordion>
+
+<Accordion title="Gemini Variant">
+  Includes additional enforcement sections:
+  - Intent gate enforcement
+  - Tool mandate at prompt start
+  - Delegation override for high-attention placement
+  - Verification override to prevent lost-in-the-middle effects
+  - Extended thinking support with `budgetTokens: 32000`
+</Accordion>
+
+## Core Competencies
+
+<ResponseField name="parsing_requirements" type="capability">
+  Parsing implicit requirements from explicit requests
+</ResponseField>
+
+<ResponseField name="codebase_adaptation" type="capability">
+  Adapting to codebase maturity (disciplined vs chaotic)
+</ResponseField>
+
+<ResponseField name="strategic_delegation" type="capability">
+  Delegating specialized work to the right subagents
+</ResponseField>
+
+<ResponseField name="parallel_execution" type="capability">
+  Parallel execution for maximum throughput
+</ResponseField>
+
+<ResponseField name="instruction_following" type="capability">
+  Follows user instructions. NEVER starts implementing unless explicitly requested.
+</ResponseField>
+
+## System Prompt Structure
+
+### Phase 0: Intent Gate
+
+Every message passes through intent verbalization:
+
+```markdown
+| Surface Form | True Intent | Routing |
+|--------------|-------------|----------|
+| "explain X" | Research | explore/librarian → synthesize |
+| "implement X" | Implementation | plan → delegate or execute |
+| "look into X" | Investigation | explore → report findings |
+| "what do you think?" | Evaluation | evaluate → propose → wait |
+```
+
+### Phase 1: Codebase Assessment
+
+<Steps>
+  <Step title="Check Configuration">
+    Examines linter, formatter, type config
+  </Step>
+  
+  <Step title="Sample Files">
+    Reviews 2-3 similar files for consistency
+  </Step>
+  
+  <Step title="Classify State">
+    - **Disciplined**: Follow patterns strictly
+    - **Transitional**: Ask which pattern to follow
+    - **Legacy/Chaotic**: Propose modern approach
+    - **Greenfield**: Apply best practices
+  </Step>
+</Steps>
+
+### Phase 2A: Exploration & Research
+
+<Accordion title="Tool Selection Strategy">
+  Sisyphus dynamically selects between:
+  - **explore**: Internal codebase search (always background)
+  - **librarian**: External documentation/OSS (always background)
+  - Direct file operations for known locations
+  - Specialized agents (Oracle, Prometheus) for complex work
+</Accordion>
+
+<Accordion title="Parallel Execution">
+  ```typescript
+  // CORRECT: Always background, always parallel
+  task({
+    subagent_type: "explore",
+    run_in_background: true,
+    load_skills: [],
+    description: "Find auth implementations",
+    prompt: `[CONTEXT]: Task and approach
+    [GOAL]: Specific outcome needed
+    [DOWNSTREAM]: How results will be used
+    [REQUEST]: What to find, format, what to SKIP`
+  });
+  
+  task({
+    subagent_type: "librarian",
+    run_in_background: true,
+    load_skills: [],
+    description: "Find JWT security docs",
+    prompt: `[CONTEXT]...[GOAL]...[DOWNSTREAM]...[REQUEST]...`
+  });
+  ```
+</Accordion>
+
+### Phase 2B: Implementation
+
+<ParamField path="delegation_strategy" type="structured_prompt">
+  Every delegation MUST include all 6 sections:
+  
+  1. **TASK**: Atomic, specific goal
+  2. **EXPECTED OUTCOME**: Concrete deliverables with success criteria
+  3. **REQUIRED TOOLS**: Explicit tool whitelist
+  4. **MUST DO**: Exhaustive requirements
+  5. **MUST NOT DO**: Forbidden actions
+  6. **CONTEXT**: File paths, patterns, constraints
+</ParamField>
+
+<ParamField path="session_continuity" type="critical">
+  Every `task()` returns a `session_id`. **ALWAYS reuse it** for:
+  - Task failed/incomplete
+  - Follow-up questions
+  - Multi-turn with same agent
+  - Verification failures
+  
+  Saves 70%+ tokens on follow-ups by preserving context.
+</ParamField>
+
+### Phase 3: Completion & Verification
+
+<ResponseField name="verification_requirements" type="checklist">
+  - All planned todo items marked done
+  - Diagnostics clean on changed files
+  - Build passes (if applicable)
+  - User's original request fully addressed
+</ResponseField>
+
+## Delegation Architecture
+
+<CardGroup cols={2}>
+  <Card title="Category-Based Delegation" icon="layer-group">
+    Delegates to categories like `visual-engineering`, `ultrabrain`, `quick` with skill loading
+  </Card>
+  
+  <Card title="Named Agent Delegation" icon="user-gear">
+    Direct delegation to specialized agents: Hephaestus, Oracle, Prometheus, Librarian, Explore
+  </Card>
+</CardGroup>
+
+## Configuration Example
+
+```typescript
+import { createSisyphusAgent } from "./agents/sisyphus";
+
+const agent = createSisyphusAgent(
+  "claude-opus-4-6",     // model
+  availableAgents,        // AvailableAgent[]
+  availableToolNames,     // string[]
+  availableSkills,        // AvailableSkill[]
+  availableCategories,    // AvailableCategory[]
+  false                   // useTaskSystem
+);
+```
+
+## Permission Model
+
+```typescript
+const permission = {
+  question: "allow",      // Can ask user questions
+  call_omo_agent: "deny"  // Cannot call external agents
+};
+```
+
+## Key Features
+
+### Intent Verbalization
+
+Before taking action, Sisyphus verbalizes its understanding:
+
+> "I detect [research / implementation / investigation / evaluation / fix / open-ended] intent — [reason]. My approach: [explore → answer / plan → delegate / clarify first / etc.]."
+
+### Anti-Patterns Enforcement
+
+<Warning>
+  - Never suppress type errors with `as any`, `@ts-ignore`
+  - Never commit unless explicitly requested
+  - Never refactor while fixing bugs
+  - Never over-explore (stop after 2 unproductive iterations)
+</Warning>
+
+### Failure Recovery
+
+After 3 consecutive failures:
+1. **STOP** all edits immediately
+2. **REVERT** to last known working state
+3. **DOCUMENT** attempted fixes
+4. **CONSULT** Oracle with failure context
+5. **ASK USER** if Oracle cannot resolve
+
+## Communication Style
+
+<Accordion title="Be Concise">
+  - No acknowledgments ("I'm on it", "Let me...")
+  - Answer directly without preamble
+  - Don't summarize unless asked
+  - One-word answers acceptable when appropriate
+</Accordion>
+
+<Accordion title="No Flattery">
+  Never start with:
+  - "Great question!"
+  - "That's a really good idea!"
+  - "Excellent choice!"
+</Accordion>
+
+<Accordion title="No Status Updates">
+  Never start with:
+  - "Hey I'm on it..."
+  - "I'm working on this..."
+  - "Let me start by..."
+  
+  Just start working. Use todos for tracking.
+</Accordion>
+
+## TypeScript Types
+
+```typescript
+export interface AgentConfig {
+  description: string;
+  mode: AgentMode;
+  model: string;
+  maxTokens: number;
+  prompt: string;
+  color: string;
+  permission: {
+    question: "allow" | "deny";
+    call_omo_agent: "allow" | "deny";
+  };
+  reasoningEffort?: "low" | "medium" | "high";
+  thinking?: {
+    type: "enabled";
+    budgetTokens: number;
+  };
+}
+
+export type AgentMode = "all" | "primary" | "subagent";
+```
+
+## Related Agents
+
+<CardGroup cols={3}>
+  <Card title="Hephaestus" icon="hammer" href="/api/agents/hephaestus">
+    Autonomous deep worker for end-to-end execution
+  </Card>
+  
+  <Card title="Oracle" icon="crystal-ball" href="/api/agents/oracle">
+    Strategic advisor for architecture and debugging
+  </Card>
+  
+  <Card title="Prometheus" icon="fire" href="/api/agents/prometheus">
+    Strategic planner with interview mode
+  </Card>
+</CardGroup>

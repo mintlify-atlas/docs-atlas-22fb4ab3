@@ -1,0 +1,606 @@
+---
+title: "LSP & AST Tools"
+description: "IDE-precision refactoring: workspace rename, diagnostics, and AST-aware search"
+---
+
+## Overview
+
+**LSP (Language Server Protocol) tools** give agents the same precision as your IDE. Rename symbols across the entire workspace. Find all references. Pre-build diagnostics. No guessing. No grep. No missed files.
+
+**AST-Grep** adds pattern-aware code search and rewriting across 25 languages. Match syntax structure, not text.
+
+<Info>
+Think of LSP tools as "ask the compiler" instead of "grep and hope." The language server knows the codebase structure, type relationships, and symbol scopes.
+</Info>
+
+## LSP Tools (6)
+
+Oh My OpenAgent exposes 6 LSP operations directly to agents:
+
+### lsp_goto_definition
+
+**Jump to symbol definition:**
+
+```typescript
+lsp_goto_definition(
+  filePath="src/api/auth.ts",
+  line=42,
+  character=15
+)
+
+// Returns:
+{
+  "file": "src/core/authentication.ts",
+  "line": 128,
+  "character": 16,
+  "symbol": "authenticate"
+}
+```
+
+**Use cases:**
+- Understanding function implementation location
+- Tracing imports to source
+- Finding base class definitions
+
+Source: `src/tools/lsp/goto-definition-tool.ts`
+
+### lsp_find_references
+
+**Find all usages of a symbol:**
+
+```typescript
+lsp_find_references(
+  filePath="src/core/authentication.ts",
+  line=128,
+  character=16,
+  includeDeclaration=false    // Exclude definition itself
+)
+
+// Returns:
+[
+  { file: "src/api/auth.ts", line: 42, context: "await authenticate(user)" },
+  { file: "src/api/login.ts", line: 88, context: "authenticate(credentials)" },
+  { file: "tests/auth.test.ts", line: 15, context: "spy(authenticate)" }
+]
+```
+
+**Use cases:**
+- Pre-refactor impact analysis
+- Understanding function usage patterns
+- Finding all call sites before deprecation
+
+Source: `src/tools/lsp/find-references-tool.ts`
+
+### lsp_symbols
+
+**Document outline or workspace symbol search:**
+
+<CodeGroup>
+```typescript title="Document Outline"
+lsp_symbols(
+  filePath="src/api/auth.ts",
+  scope="document"
+)
+
+// Returns class/function/variable structure:
+[
+  { name: "AuthController", kind: "class", line: 10 },
+  { name: "login", kind: "method", line: 15 },
+  { name: "logout", kind: "method", line: 42 },
+  { name: "authenticate", kind: "function", line: 68 }
+]
+```
+
+```typescript title="Workspace Symbol Search"
+lsp_symbols(
+  scope="workspace",
+  query="authenticate",
+  limit=50
+)
+
+// Returns all symbols matching "authenticate" across entire project:
+[
+  { name: "authenticate", file: "src/core/auth.ts", kind: "function", line: 128 },
+  { name: "authenticateUser", file: "src/api/auth.ts", kind: "function", line: 42 },
+  { name: "AuthenticatedRequest", file: "src/types.ts", kind: "interface", line: 8 }
+]
+```
+</CodeGroup>
+
+**Use cases:**
+- Quick navigation to symbols
+- Understanding file structure
+- Finding similar symbol names
+
+Source: `src/tools/lsp/symbols-tool.ts`
+
+### lsp_diagnostics
+
+**Get errors/warnings from language server:**
+
+```typescript
+lsp_diagnostics(
+  filePath="src/api/auth.ts",
+  severity="error"           // "error" | "warning" | "info" | "hint"
+)
+
+// Returns:
+[
+  {
+    line: 42,
+    character: 15,
+    severity: "error",
+    message: "Property 'username' does not exist on type 'User'",
+    code: 2339
+  },
+  {
+    line: 68,
+    character: 8,
+    severity: "error",
+    message: "Cannot find name 'password'. Did you mean 'passwordHash'?",
+    code: 2552
+  }
+]
+```
+
+**Use cases:**
+- Pre-build validation
+- Verify fixes without running compiler
+- Find type errors across files
+
+Source: `src/tools/lsp/diagnostics-tool.ts`
+
+<Note>
+Diagnostics are computed **on-demand** by the language server, not from stale cache. This gives real-time feedback without running `tsc` or `eslint`.
+</Note>
+
+### lsp_prepare_rename
+
+**Validate rename before applying:**
+
+```typescript
+lsp_prepare_rename(
+  filePath="src/core/auth.ts",
+  line=128,
+  character=16
+)
+
+// Returns:
+{
+  canRename: true,
+  currentName: "authenticate",
+  range: { start: { line: 128, character: 16 }, end: { line: 128, character: 28 } }
+}
+
+// Or if rename not allowed:
+{
+  canRename: false,
+  reason: "Cannot rename imported symbol"
+}
+```
+
+**Use cases:**
+- Check if rename is safe before executing
+- Avoid renaming built-in symbols
+- Validate rename scope
+
+Source: `src/tools/lsp/rename-tools.ts`
+
+### lsp_rename
+
+**Rename symbol across entire workspace:**
+
+```typescript
+lsp_rename(
+  filePath="src/core/auth.ts",
+  line=128,
+  character=16,
+  newName="authenticateUser"
+)
+
+// Returns:
+{
+  filesModified: 12,
+  changes: [
+    { file: "src/core/auth.ts", edits: 1 },
+    { file: "src/api/auth.ts", edits: 3 },
+    { file: "src/api/login.ts", edits: 2 },
+    { file: "tests/auth.test.ts", edits: 6 },
+    // ... 8 more files
+  ]
+}
+```
+
+**Use cases:**
+- Safe refactoring without manual search-replace
+- Rename with scope awareness (won't rename unrelated symbols)
+- Bulk renaming across imports/exports
+
+Source: `src/tools/lsp/rename-tools.ts`
+
+<Info>
+**Critical difference from text search-replace:** LSP rename understands **scope**. It won't rename:
+- Unrelated symbols with the same name
+- Symbols in comments (unless part of JSDoc)
+- String literals that happen to match
+
+It **will** rename:
+- All references across files
+- Imports/exports
+- Type annotations
+- Property accesses
+</Info>
+
+## LSP Architecture
+
+Oh My OpenAgent implements a **full LSP client stack** — it doesn't delegate to OpenCode's built-in LSP:
+
+```mermaid
+graph TB
+  A[LSP Tool] --> B[LspClientWrapper]
+  B --> C[LSPClient]
+  C --> D[LSPClientConnection]
+  D --> E[LSPClientTransport]
+  E --> F[LSPProcess]
+  F --> G[Language Server Binary]
+```
+
+<Steps>
+
+### LSP Request Flow
+
+1. **Tool Call:** Agent invokes `lsp_rename(file, line, char, newName)`
+2. **Wrapper:** `LspClientWrapper` resolves which language server to use
+3. **File Open:** `LSPClient.openFile()` sends `didOpen` notification
+4. **Wait:** 1-second delay for server initialization
+5. **Request:** JSON-RPC request sent via `LSPClientConnection`
+6. **Transport:** Stdin/stdout byte-stream framing
+7. **Response:** Language server returns `WorkspaceEdit`
+8. **Apply:** Changes written to disk
+9. **Return:** Tool returns summary to agent
+
+</Steps>
+
+Source: `src/tools/lsp/AGENTS.md`
+
+## Server Resolution
+
+How the system picks which language server to use:
+
+<Steps>
+
+### Server Selection Algorithm
+
+1. **Extension:** `auth.ts` → `.ts` extension
+2. **Language Mapping:** `.ts` → `typescript` language ID
+3. **User Config:** Check `.opencode/lsp.json` for custom server
+4. **Built-in Definitions:** Fall back to `server-definitions.ts` (40+ servers)
+5. **Binary Check:** Verify server binary exists (warn with install hint if not)
+6. **Spawn:** `LSPProcess.spawn(command[])`
+
+</Steps>
+
+Source: `src/tools/lsp/server-resolution.ts`
+
+### Supported Languages (Built-in)
+
+| Language | Server | Command |
+|----------|--------|----------|
+| TypeScript/JavaScript | typescript-language-server | `typescript-language-server --stdio` |
+| Python | pylsp | `pylsp` |
+| Rust | rust-analyzer | `rust-analyzer` |
+| Go | gopls | `gopls` |
+| C/C++ | clangd | `clangd` |
+| Java | jdtls | `jdtls` |
+| Ruby | solargraph | `solargraph stdio` |
+| PHP | intelephense | `intelephense --stdio` |
+| Bash | bash-language-server | `bash-language-server start` |
+| Lua | lua-language-server | `lua-language-server` |
+| ... | ... | (40+ total) |
+
+Full list: `src/tools/lsp/server-definitions.ts`
+
+<Note>
+Server definitions are **synced from OpenCode's `server.ts`** upstream. When adding servers, check if OpenCode already supports them.
+</Note>
+
+## AST-Grep Tools
+
+**AST-Grep** provides pattern-aware code search across 25 languages. Match **syntax structure**, not text.
+
+### ast_grep_search
+
+**Pattern-based code search:**
+
+<CodeGroup>
+```typescript title="Find Function Calls"
+ast_grep_search(
+  pattern="authenticate($$$ARGS)",
+  lang="typescript",
+  paths=["src/"],
+  context=3              // Lines of context around match
+)
+
+// Matches:
+// authenticate(user)
+// authenticate(user, options)
+// authenticate({ email, password })
+// But NOT: authenticateUser() or isAuthenticated()
+```
+
+```typescript title="Find Class Methods"
+ast_grep_search(
+  pattern="class $CLASS { $$$METHODS login($$$PARAMS) { $$$BODY } }",
+  lang="typescript",
+  globs=["**/*.ts"]
+)
+
+// Matches any class with a `login` method
+// Captures class name and method body
+```
+
+```typescript title="Find Error Handling"
+ast_grep_search(
+  pattern="try { $$$TRY } catch($ERROR) { $$$ }",
+  lang="typescript",
+  paths=["src/api/"]
+)
+
+// Finds all try-catch blocks
+// Captures variable name in catch clause
+```
+</CodeGroup>
+
+**Pattern Syntax:**
+- `$VAR` — single node wildcard (matches any single expression)
+- `$$$REST` — multi-node wildcard (matches zero or more nodes)
+- `_` — anonymous wildcard (match but don't capture)
+
+Source: `src/tools/ast-grep/search-tool.ts`
+
+### ast_grep_replace
+
+**Rewrite code patterns:**
+
+```typescript
+ast_grep_replace(
+  pattern="console.log($$$ARGS)",
+  rewrite="logger.debug($$$ARGS)",
+  lang="typescript",
+  paths=["src/"],
+  dryRun=true            // Preview changes without applying
+)
+
+// Transforms:
+// console.log("Hello")           → logger.debug("Hello")
+// console.log(user, "logged in") → logger.debug(user, "logged in")
+// console.error("Failed")        → NOT matched (different method)
+```
+
+**Advanced Rewrite:**
+
+```typescript
+ast_grep_replace(
+  pattern="authenticate($USER)",
+  rewrite="authenticateUser($USER, { strict: true })",
+  lang="typescript",
+  paths=["src/api/"]
+)
+
+// Transforms:
+// authenticate(currentUser)
+//   → authenticateUser(currentUser, { strict: true })
+```
+
+Source: `src/tools/ast-grep/replace-tool.ts`
+
+<Note>
+**Dry-run mode** (`dryRun=true`) shows what *would* change without writing files. Always use dry-run first for bulk rewrites.
+</Note>
+
+## Supported Languages (AST-Grep)
+
+25 languages via tree-sitter:
+
+<CardGroup cols={3}>
+  <Card title="Web">
+    - JavaScript
+    - TypeScript
+    - HTML
+    - CSS
+  </Card>
+  <Card title="Systems">
+    - Rust
+    - C
+    - C++
+    - Go
+    - Zig
+  </Card>
+  <Card title="Scripting">
+    - Python
+    - Ruby
+    - PHP
+    - Lua
+    - Bash
+  </Card>
+  <Card title="JVM">
+    - Java
+    - Kotlin
+    - Scala
+  </Card>
+  <Card title="Functional">
+    - Elixir
+    - Haskell
+    - OCaml
+  </Card>
+  <Card title="Other">
+    - Swift
+    - C#
+    - Dart
+    - JSON
+    - YAML
+  </Card>
+</CardGroup>
+
+Source: AST-Grep documentation
+
+## Real-World Examples
+
+### Safe Refactor: Rename Function
+
+<CodeGroup>
+```typescript title="Step 1: Check Impact"
+// Find all references first
+lsp_find_references(
+  filePath="src/core/auth.ts",
+  line=128,
+  character=16,
+  includeDeclaration=false
+)
+// → Returns 47 references across 12 files
+```
+
+```typescript title="Step 2: Validate Rename"
+// Confirm rename is allowed
+lsp_prepare_rename(
+  filePath="src/core/auth.ts",
+  line=128,
+  character=16
+)
+// → { canRename: true, currentName: "authenticate" }
+```
+
+```typescript title="Step 3: Execute Rename"
+// Rename across entire workspace
+lsp_rename(
+  filePath="src/core/auth.ts",
+  line=128,
+  character=16,
+  newName="authenticateUser"
+)
+// → { filesModified: 12, changes: [...] }
+```
+
+```typescript title="Step 4: Verify"
+// Check for type errors
+lsp_diagnostics(
+  filePath="src/core/auth.ts",
+  severity="error"
+)
+// → [] (no errors)
+```
+</CodeGroup>
+
+### Pattern-Based Cleanup: Replace Deprecated API
+
+```typescript
+// Find all usages of old API
+ast_grep_search(
+  pattern="db.query($SQL)",
+  lang="typescript",
+  paths=["src/"]
+)
+// → 23 matches
+
+// Preview transformation (dry-run)
+ast_grep_replace(
+  pattern="db.query($SQL)",
+  rewrite="db.execute($SQL, { safe: true })",
+  lang="typescript",
+  paths=["src/"],
+  dryRun=true
+)
+// → Shows diff for 23 files
+
+// Apply if looks good
+ast_grep_replace(
+  pattern="db.query($SQL)",
+  rewrite="db.execute($SQL, { safe: true })",
+  lang="typescript",
+  paths=["src/"],
+  dryRun=false
+)
+// → 23 files updated
+
+// Verify no errors introduced
+lsp_diagnostics(
+  filePath="src/",
+  severity="error"
+)
+```
+
+## Configuration
+
+### Custom LSP Servers
+
+```json title=".opencode/lsp.json"
+{
+  "servers": {
+    "typescript": {
+      "command": "typescript-language-server",
+      "args": ["--stdio", "--log-level", "4"],
+      "extensions": [".ts", ".tsx"],
+      "languageIds": ["typescript", "typescriptreact"]
+    },
+    "python": {
+      "command": "pylsp",
+      "args": [],
+      "extensions": [".py"],
+      "env": {
+        "PYTHONPATH": "/custom/path"
+      }
+    }
+  }
+}
+```
+
+Source: `src/tools/lsp/server-config-loader.ts`
+
+### Disable Tools
+
+```json title="~/.config/opencode/oh-my-opencode.jsonc"
+{
+  "disabled_tools": [
+    "lsp_rename",           // Too risky for agent?
+    "ast_grep_replace"      // Prefer manual rewrites?
+  ]
+}
+```
+
+## Performance Considerations
+
+<Tabs>
+  <Tab title="LSP Tool Overhead">
+    **First call per file:** ~1-2 seconds
+    - Spawn language server process
+    - Initialize workspace
+    - Open file + 1s delay
+    
+    **Subsequent calls:** ~100-300ms
+    - Server already running
+    - File already open
+    - No initialization delay
+    
+    **Tip:** Batch operations on same file to amortize startup cost
+  </Tab>
+  <Tab title="AST-Grep Performance">
+    **Small projects (less than 1K files):** less than 1 second
+    
+    **Medium projects (1K-10K files):** 2-5 seconds
+    
+    **Large projects (10K+ files):** 10-30 seconds
+    
+    **Tip:** Use `paths=[]` or `globs=[]` to narrow search scope
+  </Tab>
+</Tabs>
+
+## Next Steps
+
+<CardGroup cols={2}>
+  <Card title="Hash-Anchored Edits" icon="link" href="/features/hash-anchored-edits">
+    Combine LSP precision with hash-validated edits
+  </Card>
+  <Card title="Tmux Integration" icon="terminal" href="/features/tmux-integration">
+    Full interactive terminal for agents
+  </Card>
+</CardGroup>

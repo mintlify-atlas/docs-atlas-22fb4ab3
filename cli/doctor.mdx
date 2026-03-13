@@ -1,0 +1,584 @@
+---
+title: "oh-my-opencode doctor"
+description: "Health diagnostics and system validation for oh-my-opencode installations"
+---
+
+## Overview
+
+The `doctor` command performs comprehensive health checks on your oh-my-opencode installation. It validates system requirements, configuration files, tool availability, and model resolution. Use it to diagnose issues before they cause problems.
+
+## Usage
+
+```bash
+bunx oh-my-opencode doctor [options]
+```
+
+## Modes
+
+### Default Mode (Problems Only)
+
+Shows only issues that need attention:
+
+```bash
+bunx oh-my-opencode doctor
+```
+
+```
+oh-my-opencode doctor
+
+✗ System
+  ✗ OpenCode version below minimum
+     Detected 1.0.145; required >= 1.0.150.
+     Fix: Update OpenCode to the latest stable release
+     Affects: tooling, doctor
+
+✓ Config
+  Configuration is valid
+
+⚠ Tools
+  ⚠ GitHub CLI not authenticated
+     gh CLI is installed but not logged in.
+     Fix: Run: gh auth login
+     Affects: GitHub automation
+
+✓ Models
+  11 agents, 8 categories, 0 overrides
+
+ Summary: 1 failed, 1 warnings, 2 passed (3 checks in 145ms)
+```
+
+### Status Mode (Dashboard)
+
+Compact system dashboard:
+
+```bash
+bunx oh-my-opencode doctor --status
+```
+
+```
+oh-my-opencode v3.11.0
+
+System:
+  OpenCode:     1.0.150 ✓
+  Plugin:       3.11.0 (loaded: 3.11.0) ✓
+  Bun:          1.3.10 ✓
+  Config:       ~/.config/opencode/oh-my-opencode.jsonc ✓
+
+Tools:
+  AST-Grep:     cli=yes, napi=yes ✓
+  Comment:      yes ✓
+  LSP:          4/12 servers ⚠
+  GH CLI:       authenticated (username: your-github) ✓
+  MCP:          builtin=3, user=2 ✓
+
+Models:
+  Cache:        exists ✓
+  Agents:       11 configured ✓
+  Categories:   8 configured ✓
+  Overrides:    2 active ✓
+
+Health: 3 passed, 1 warning
+```
+
+### Verbose Mode (Deep Diagnostics)
+
+Detailed diagnostic information:
+
+```bash
+bunx oh-my-opencode doctor --verbose
+```
+
+```
+oh-my-opencode doctor (verbose)
+
+━━━ System ━━━
+  Status: ✓ Pass
+  OpenCode:            1.0.150
+  OpenCode Path:       /usr/local/bin/opencode
+  Plugin Expected:     3.11.0
+  Plugin Loaded:       3.11.0
+  Bun:                 1.3.10
+  Config Path:         ~/.config/opencode/oh-my-opencode.jsonc
+  Config Valid:        yes
+  Local Dev:           no
+
+━━━ Config ━━━
+  Status: ⚠ Warning (1 issue)
+  Path:   ~/.config/opencode/oh-my-opencode.jsonc
+  
+  Issues:
+    ⚠ Invalid agent override: sisyphus
+       Override 'claude-opus' must be in provider/model format.
+       Affects: sisyphus
+
+━━━ Tools ━━━
+  Status: ✓ Pass
+  
+  AST-Grep:
+    CLI:                yes
+    NAPI:               yes
+  
+  Comment Checker:      yes
+  
+  LSP Servers:          4/12 installed
+    Installed:          typescript-language-server, rust-analyzer, ...
+    Missing:            pyright, gopls, ...
+  
+  GitHub CLI:
+    Installed:          yes
+    Authenticated:      yes
+    Username:           your-github
+  
+  MCP Servers:
+    Builtin:            websearch, context7, grep_app
+    User:               custom-server-1, custom-server-2
+
+━━━ Models ━━━
+  Status: ✓ Pass
+  Message: 11 agents, 8 categories, 2 overrides
+  
+  Model Cache:
+    Exists:             yes
+    Providers:          anthropic, openai, google, github-copilot
+  
+  Agent Overrides:
+    sisyphus:           anthropic/claude-opus-4-6 (user override)
+    hephaestus:         openai/gpt-5.4 (user override)
+  
+  Category Overrides:
+    code-understanding: anthropic/claude-sonnet-4-6 (default)
+    visual-engineering: google/gemini-3-pro (default)
+
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+Summary: 3 passed, 1 warning (4 checks in 234ms)
+```
+
+## Options
+
+<ParamField path="--status" type="boolean" default="false">
+  Show compact system dashboard instead of problems-only view.
+  
+  ```bash
+  bunx oh-my-opencode doctor --status
+  ```
+</ParamField>
+
+<ParamField path="--verbose" type="boolean" default="false">
+  Show detailed diagnostic information for all checks.
+  
+  ```bash
+  bunx oh-my-opencode doctor --verbose
+  ```
+</ParamField>
+
+<ParamField path="--json" type="boolean" default="false">
+  Output results in JSON format for scripting.
+  
+  ```bash
+  bunx oh-my-opencode doctor --json > health.json
+  ```
+</ParamField>
+
+## Check Categories
+
+### System Checks
+
+Validates core system components:
+
+<ParamField path="OpenCode Binary" type="check">
+  **Verifies**: OpenCode CLI is installed and accessible
+  
+  **Fix**:
+  ```bash
+  # Install from https://opencode.ai/docs
+  ```
+</ParamField>
+
+<ParamField path="OpenCode Version" type="check">
+  **Verifies**: Version >= 1.0.150 (minimum required)
+  
+  **Fix**:
+  ```bash
+  # Update OpenCode to latest
+  opencode update
+  ```
+</ParamField>
+
+<ParamField path="Plugin Registration" type="check">
+  **Verifies**: oh-my-opencode is registered in OpenCode plugins config
+  
+  **Fix**:
+  ```bash
+  bunx oh-my-opencode install
+  ```
+</ParamField>
+
+<ParamField path="Plugin Version" type="check">
+  **Verifies**: Loaded plugin version matches expected version
+  
+  **Fix**:
+  ```bash
+  cd ~/.config/opencode/cache/plugins/oh-my-opencode
+  bun install
+  ```
+</ParamField>
+
+### Config Checks
+
+Validates configuration files:
+
+<ParamField path="JSONC Validity" type="check">
+  **Verifies**: Config file is valid JSONC (JSON with comments)
+  
+  **Fix**: Check syntax errors in `~/.config/opencode/oh-my-opencode.jsonc`
+</ParamField>
+
+<ParamField path="Zod Schema" type="check">
+  **Verifies**: Config matches the Zod v4 schema
+  
+  **Fix**: Review schema errors and correct config fields
+</ParamField>
+
+<ParamField path="Model Overrides" type="check">
+  **Verifies**: Agent/category overrides use `provider/model` format
+  
+  **Fix**: Change `"claude-opus"` to `"anthropic/claude-opus-4-6"`
+</ParamField>
+
+<ParamField path="Provider Availability" type="check">
+  **Verifies**: Overridden providers exist in model cache
+  
+  **Fix**:
+  ```bash
+  opencode models --refresh
+  opencode auth login
+  ```
+</ParamField>
+
+### Tools Checks
+
+Validates external tool dependencies:
+
+<ParamField path="AST-Grep CLI" type="check">
+  **Verifies**: `@ast-grep/cli` is globally installed
+  
+  **Fix**:
+  ```bash
+  bun add -g @ast-grep/cli
+  ```
+</ParamField>
+
+<ParamField path="AST-Grep NAPI" type="check">
+  **Verifies**: `@ast-grep/napi` is available
+  
+  **Fix**:
+  ```bash
+  cd ~/.config/opencode/cache/plugins/oh-my-opencode
+  bun add @ast-grep/napi
+  ```
+</ParamField>
+
+<ParamField path="Comment Checker" type="check">
+  **Verifies**: `@code-yeongyu/comment-checker` binary exists
+  
+  **Fix**: Reinstall oh-my-opencode (should install automatically)
+</ParamField>
+
+<ParamField path="LSP Servers" type="check">
+  **Verifies**: At least one LSP server is configured
+  
+  **Fix**: Install language-specific LSP servers:
+  ```bash
+  bun add -g typescript-language-server
+  pip install python-lsp-server
+  ```
+</ParamField>
+
+<ParamField path="GitHub CLI" type="check">
+  **Verifies**: `gh` CLI is installed and authenticated
+  
+  **Fix**:
+  ```bash
+  # Install: https://cli.github.com/
+  # Authenticate:
+  gh auth login
+  ```
+</ParamField>
+
+<ParamField path="MCP Servers" type="check">
+  **Verifies**: Built-in and user MCP servers are configured correctly
+  
+  **Fix**: Check `.mcp.json` for syntax errors
+</ParamField>
+
+### Model Resolution Checks
+
+Validates model configuration and availability:
+
+<ParamField path="Model Cache" type="check">
+  **Verifies**: OpenCode model cache exists
+  
+  **Fix**:
+  ```bash
+  opencode models --refresh
+  ```
+</ParamField>
+
+<ParamField path="Agent Models" type="check">
+  **Verifies**: All 11 agents have valid model assignments
+  
+  **Fix**: Check agent configurations in `oh-my-opencode.jsonc`
+</ParamField>
+
+<ParamField path="Category Models" type="check">
+  **Verifies**: All 8 categories have valid model defaults
+  
+  **Fix**: Check category configurations in `oh-my-opencode.jsonc`
+</ParamField>
+
+<ParamField path="Model Overrides" type="check">
+  **Verifies**: User overrides use correct syntax
+  
+  **Fix**: Ensure overrides are in `provider/model` format
+</ParamField>
+
+## JSON Output Format
+
+```bash
+bunx oh-my-opencode doctor --json
+```
+
+<CodeGroup>
+```json Structure
+{
+  "results": [
+    {
+      "name": "System",
+      "status": "pass",
+      "message": "System checks passed",
+      "details": [
+        "OpenCode: 1.0.150",
+        "Plugin expected: 3.11.0",
+        "Plugin loaded: 3.11.0",
+        "Bun: 1.3.10"
+      ],
+      "issues": [],
+      "duration": 45
+    },
+    {
+      "name": "Config",
+      "status": "warn",
+      "message": "1 configuration warning(s)",
+      "details": [
+        "Path: ~/.config/opencode/oh-my-opencode.jsonc"
+      ],
+      "issues": [
+        {
+          "title": "Invalid agent override: sisyphus",
+          "description": "Override 'claude-opus' must be in provider/model format.",
+          "severity": "warning",
+          "affects": ["sisyphus"]
+        }
+      ],
+      "duration": 12
+    }
+  ],
+  "systemInfo": {
+    "opencodeVersion": "1.0.150",
+    "opencodePath": "/usr/local/bin/opencode",
+    "pluginVersion": "3.11.0",
+    "loadedVersion": "3.11.0",
+    "bunVersion": "1.3.10",
+    "configPath": "~/.config/opencode/oh-my-opencode.jsonc",
+    "configValid": true,
+    "isLocalDev": false
+  },
+  "tools": {
+    "lspInstalled": 4,
+    "lspTotal": 12,
+    "astGrepCli": true,
+    "astGrepNapi": true,
+    "commentChecker": true,
+    "ghCli": {
+      "installed": true,
+      "authenticated": true,
+      "username": "your-github"
+    },
+    "mcpBuiltin": ["websearch", "context7", "grep_app"],
+    "mcpUser": ["custom-server-1"]
+  },
+  "summary": {
+    "total": 4,
+    "passed": 3,
+    "failed": 0,
+    "warnings": 1,
+    "skipped": 0,
+    "duration": 145
+  },
+  "exitCode": 0
+}
+```
+</CodeGroup>
+
+## Exit Codes
+
+- **0** - All checks passed (or warnings only)
+- **1** - One or more critical checks failed
+
+## Common Issues
+
+### OpenCode Not Found
+
+```
+✗ OpenCode binary not found
+   Install OpenCode CLI or desktop and ensure the binary is available.
+   Fix: Install from https://opencode.ai/docs
+```
+
+**Solution**: Install OpenCode from the official website.
+
+### Plugin Not Registered
+
+```
+✗ oh-my-opencode is not registered
+   Plugin entry is missing from OpenCode configuration.
+   Fix: Run: bunx oh-my-opencode install
+```
+
+**Solution**: Run the install command to register the plugin.
+
+### Version Mismatch
+
+```
+⚠ Loaded plugin version mismatch
+   Cache expects 3.11.0 but loaded 3.10.0.
+   Fix: Reinstall: cd "~/.config/opencode/cache/plugins/oh-my-opencode" && bun install
+```
+
+**Solution**: Reinstall the plugin in the cache directory.
+
+### Invalid Config
+
+```
+✗ Invalid configuration
+   agents.sisyphus.model: must be in provider/model format
+```
+
+**Solution**: Edit `~/.config/opencode/oh-my-opencode.jsonc` and fix the model format:
+
+```jsonc
+{
+  "agents": {
+    "sisyphus": {
+      "model": "anthropic/claude-opus-4-6"  // ✓ Correct format
+      // NOT: "model": "claude-opus"       // ✗ Wrong format
+    }
+  }
+}
+```
+
+### No LSP Servers
+
+```
+⚠ No LSP servers detected
+   LSP-dependent tools will be limited until at least one server is installed.
+```
+
+**Solution**: Install language-specific LSP servers:
+
+```bash
+# TypeScript/JavaScript
+bun add -g typescript-language-server
+
+# Python
+pip install python-lsp-server
+
+# Rust
+rustup component add rust-analyzer
+
+# Go
+go install golang.org/x/tools/gopls@latest
+```
+
+### GitHub CLI Not Authenticated
+
+```
+⚠ GitHub CLI not authenticated
+   gh CLI is installed but not logged in.
+   Fix: Run: gh auth login
+```
+
+**Solution**: Authenticate with GitHub:
+
+```bash
+gh auth login
+```
+
+### Model Cache Missing
+
+```
+⚠ Model cache not found
+   OpenCode model cache is missing, so model availability cannot be validated.
+   Fix: Run: opencode models --refresh
+```
+
+**Solution**: Refresh the model cache:
+
+```bash
+opencode models --refresh
+```
+
+## Use Cases
+
+### Pre-Flight Check
+
+Before starting work, verify everything is healthy:
+
+```bash
+bunx oh-my-opencode doctor && opencode
+```
+
+### CI/CD Health Check
+
+```yaml GitHub Actions
+name: Health Check
+on: [push]
+jobs:
+  doctor:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v1
+      - name: Run doctor
+        run: |
+          bunx oh-my-opencode doctor --json > health.json
+          if [ $(jq -r .exitCode health.json) -ne 0 ]; then
+            echo "Health check failed"
+            exit 1
+          fi
+```
+
+### Automated Monitoring
+
+```bash
+#!/bin/bash
+# Daily health check
+0 9 * * * bunx oh-my-opencode doctor --json | \
+  jq '.summary | select(.failed > 0)' | \
+  mail -s "oh-my-opencode Health Alert" admin@example.com
+```
+
+### Status Dashboard
+
+Display system status in your shell profile:
+
+```bash
+# Add to ~/.bashrc or ~/.zshrc
+alias omo-status='bunx oh-my-opencode doctor --status'
+```
+
+## Related Commands
+
+- [`install`](/cli/install) - Set up oh-my-opencode
+- [`run`](/cli/run) - Execute non-interactive sessions
+- [`mcp-oauth`](/cli/mcp-oauth) - Manage MCP OAuth tokens

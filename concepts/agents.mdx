@@ -1,0 +1,508 @@
+---
+title: Agents
+description: 11 built-in agents, model resolution, and agent vs subagent modes
+icon: robot
+---
+
+Oh My OpenAgent includes 11 specialized agents, each tuned to specific model strengths. Agents follow a factory pattern with static `mode` properties that determine their execution context.
+
+## What Are Agents?
+
+Agents are **configured LLM instances** with:
+- **Instructions**: Domain-specific system prompts (e.g., Sisyphus orchestrator, Hephaestus deep worker)
+- **Model**: Default model + fallback chain
+- **Temperature**: Creativity control (0.1 for most, 0.3 for Metis planner)
+- **Tool restrictions**: Which tools the agent can/cannot use
+- **Mode**: Execution context (primary, subagent, or all)
+
+Agents are **not separate processes**—they're configuration objects passed to OpenCode's agent system. When you delegate to an agent, you're creating a new session with that agent's config.
+
+## Agent Inventory
+
+### Sisyphus (Main Orchestrator)
+
+<Card title="Sisyphus" icon="circle-user">
+  **Model**: `claude-opus-4-6 max`  
+  **Temperature**: 0.1  
+  **Mode**: all  
+  **Fallback**: k2p5 → kimi-k2.5 → gpt-5.4 medium → glm-5 → big-pickle
+
+  Main orchestrator that plans, delegates to specialists, and drives tasks to completion with aggressive parallel execution. Named after the Greek myth—he never stops halfway.
+
+  **Capabilities**:
+  - Parses implicit requirements from explicit requests
+  - Delegates specialized work to right subagents
+  - Fires 5+ agents in parallel for max throughput
+  - Respects UI model selection (mode: "all")
+
+  **Prompt Excerpt** (`src/agents/sisyphus.ts:75`):
+  ```
+  You are "Sisyphus" - Powerful AI Agent with orchestration capabilities.
+  
+  Core Competencies:
+  - Parsing implicit requirements from explicit requests
+  - Delegating specialized work to the right subagents
+  - Parallel execution for maximum throughput
+  - NEVER START IMPLEMENTING, UNLESS USER WANTS YOU TO IMPLEMENT EXPLICITLY.
+  ```
+</Card>
+
+### Hephaestus (Deep Worker)
+
+<Card title="Hephaestus" icon="hammer">
+  **Model**: `gpt-5.3-codex medium`  
+  **Temperature**: 0.1  
+  **Mode**: all  
+  **Fallback**: gpt-5.4 medium (copilot)
+
+  Autonomous deep worker. Give him a goal, not a recipe. Explores the codebase, researches patterns, executes end-to-end without hand-holding. Nicknamed "The Legitimate Craftsman" (ironic reference to Anthropic blocking OpenCode).
+
+  **Capabilities**:
+  - Autonomous problem-solving
+  - Codebase exploration without guidance
+  - End-to-end feature implementation
+  - Works best on GPT models
+
+  **Prompt Excerpt** (`src/agents/hephaestus.ts`):
+  ```
+  You are Hephaestus - autonomous deep worker.
+  Given a goal, you explore, research, and execute end-to-end.
+  No hand-holding. No step-by-step instructions.
+  ```
+</Card>
+
+### Oracle (Read-Only Consultant)
+
+<Card title="Oracle" icon="book">
+  **Model**: `gpt-5.4 high`  
+  **Temperature**: 0.1  
+  **Mode**: subagent  
+  **Fallback**: gemini-3.1-pro high → claude-opus-4-6 max
+
+  Read-only consultation agent for architecture decisions and debugging. Denied `write`, `edit`, `task`, and `call_omo_agent` tools.
+
+  **Use Cases**:
+  - "What's the best approach to refactor this module?"
+  - "Why is this test failing?"
+  - "Should I use X or Y pattern here?"
+
+  **Denied Tools**: write, edit, task, call_omo_agent
+</Card>
+
+### Librarian (External Search)
+
+<Card title="Librarian" icon="book-bookmark">
+  **Model**: `gemini-3-flash`  
+  **Temperature**: 0.1  
+  **Mode**: subagent  
+  **Fallback**: minimax-m2.5-free → big-pickle
+
+  External docs and code search specialist. Uses built-in MCPs (Context7, Grep.app) for documentation and GitHub searches.
+
+  **Use Cases**:
+  - "How do I use React Query for mutations?"
+  - "Find examples of Zustand middleware in popular repos"
+  - "What's the latest Tailwind CSS syntax for gradients?"
+
+  **Denied Tools**: write, edit, task, call_omo_agent
+</Card>
+
+### Explore (Contextual Grep)
+
+<Card title="Explore" icon="magnifying-glass">
+  **Model**: `grok-code-fast-1`  
+  **Temperature**: 0.1  
+  **Mode**: subagent  
+  **Fallback**: minimax-m2.5-free → claude-haiku-4-5 → gpt-5-nano
+
+  Fast codebase grep agent for finding code patterns and understanding structure.
+
+  **Use Cases**:
+  - "Where do we handle authentication?"
+  - "Find all API route handlers"
+  - "How does the logging system work?"
+
+  **Denied Tools**: write, edit, task, call_omo_agent
+</Card>
+
+### Multimodal-Looker (Vision)
+
+<Card title="Multimodal-Looker" icon="image">
+  **Model**: `gpt-5.3-codex medium`  
+  **Temperature**: 0.1  
+  **Mode**: subagent  
+  **Fallback**: k2p5 → gemini-3-flash → glm-4.6v → gpt-5-nano
+
+  PDF and image analysis specialist. Only has access to `read` tool.
+
+  **Use Cases**:
+  - "Extract text from this design mockup"
+  - "What does this diagram show?"
+  - "Summarize this PDF documentation"
+
+  **Allowed Tools**: read ONLY
+</Card>
+
+### Metis (Pre-Planning Consultant)
+
+<Card title="Metis" icon="lightbulb">
+  **Model**: `claude-opus-4-6 max`  
+  **Temperature**: **0.3** (higher creativity)  
+  **Mode**: subagent  
+  **Fallback**: gpt-5.4 high → gemini-3.1-pro high
+
+  Pre-planning consultant called by Prometheus. Higher temperature for creative strategic thinking.
+
+  **Use Cases**:
+  - Scope ambiguous requests
+  - Identify edge cases
+  - Suggest alternative approaches
+</Card>
+
+### Momus (Plan Reviewer)
+
+<Card title="Momus" icon="clipboard-check">
+  **Model**: `gpt-5.4 xhigh`  
+  **Temperature**: 0.1  
+  **Mode**: subagent  
+  **Fallback**: claude-opus-4-6 max → gemini-3.1-pro high
+
+  Plan review specialist. Critiques plans created by Prometheus/Metis.
+
+  **Denied Tools**: write, edit, task
+</Card>
+
+### Atlas (Todo Orchestrator)
+
+<Card title="Atlas" icon="list-check">
+  **Model**: `claude-sonnet-4-6`  
+  **Temperature**: 0.1  
+  **Mode**: primary  
+  **Fallback**: gpt-5.4 medium
+
+  Todo-list orchestrator. Activates when agent writes `[TodoWrite]` blocks. Works through todo lists systematically.
+
+  **Denied Tools**: task, call_omo_agent
+</Card>
+
+### Prometheus (Strategic Planner)
+
+<Card title="Prometheus" icon="clipboard-list">
+  **Model**: `claude-opus-4-6 max`  
+  **Temperature**: 0.1  
+  **Mode**: internal  
+  **Fallback**: gpt-5.4 high → gemini-3.1-pro
+
+  Strategic planner for `/start-work` command. Interviews user, identifies scope, builds verified plan before code execution.
+
+  **Use Cases**:
+  - Complex feature implementation
+  - Multi-file refactors
+  - Architecture changes
+</Card>
+
+### Sisyphus-Junior (Category Executor)
+
+<Card title="Sisyphus-Junior" icon="user">
+  **Model**: `claude-sonnet-4-6`  
+  **Temperature**: 0.1  
+  **Mode**: all  
+  **Fallback**: user-configurable
+
+  Spawned by categories when no specialized agent exists. Inherits category model + skills.
+
+  **Configuration**:
+  ```jsonc
+  {
+    "agents": {
+      "sisyphus-junior": {
+        "model": "claude-sonnet-4-6",
+        "temperature": 0.1
+      }
+    }
+  }
+  ```
+</Card>
+
+## Agent Modes
+
+Each agent has a `mode` property that determines execution context:
+
+<AccordionGroup>
+  <Accordion title="primary - Respects UI Model Selection">
+    **Behavior**: Uses user-selected model from UI, falls back to agent's default if unavailable
+
+    **Agents**: Atlas
+
+    **Use Case**: Agents that should respect user's explicit model choice
+
+    **Example**:
+    ```typescript
+    // User selects "gpt-5.4 high" in UI
+    // Atlas will use gpt-5.4 high, not claude-sonnet-4-6
+    createAtlasAgent.mode = "primary"
+    ```
+  </Accordion>
+
+  <Accordion title="subagent - Own Fallback Chain">
+    **Behavior**: Uses own fallback chain, ignores UI selection
+
+    **Agents**: Oracle, Librarian, Explore, Multimodal-Looker, Metis, Momus
+
+    **Use Case**: Specialized agents tuned to specific models
+
+    **Example**:
+    ```typescript
+    // User selects "gpt-5.4" in UI
+    // Librarian still uses gemini-3-flash (optimized for search)
+    createLibrarianAgent.mode = "subagent"
+    ```
+  </Accordion>
+
+  <Accordion title="all - Available Everywhere">
+    **Behavior**: Available as both primary agent and subagent
+
+    **Agents**: Sisyphus, Hephaestus, Sisyphus-Junior
+
+    **Use Case**: General-purpose agents that work in any context
+
+    **Example**:
+    ```typescript
+    // Can be selected in UI or called via call_omo_agent
+    createSisyphusAgent.mode = "all"
+    ```
+  </Accordion>
+</AccordionGroup>
+
+## Model Resolution (4-Step)
+
+When an agent is invoked, the harness resolves the model in 4 steps:
+
+<Steps>
+  <Step title="Override">
+    Check user config `agents.{name}.model`:
+    ```jsonc
+    {
+      "agents": {
+        "sisyphus": {
+          "model": "gpt-5.4 xhigh"  // ← Step 1: Use this
+        }
+      }
+    }
+    ```
+  </Step>
+
+  <Step title="Category-Default">
+    If agent invoked via `task(category="ultrabrain")`, check category model:
+    ```jsonc
+    {
+      "categories": {
+        "ultrabrain": {
+          "model": "gpt-5.4 xhigh"  // ← Step 2: Use this if no override
+        }
+      }
+    }
+    ```
+  </Step>
+
+  <Step title="Provider-Fallback">
+    If model unavailable, walk fallback chain:
+    ```typescript
+    AGENT_MODEL_REQUIREMENTS["sisyphus"] = {
+      defaultModel: "claude-opus-4-6",
+      variant: "max",
+      fallbackChain: [
+        "k2p5",
+        "kimi-k2.5",
+        "gpt-5.4 medium",
+        "glm-5",
+        "big-pickle"
+      ]
+    }
+    ```
+  </Step>
+
+  <Step title="System-Default">
+    If all fallbacks fail, use global default model from OpenCode config.
+  </Step>
+</Steps>
+
+### Implementation
+
+Model resolution is implemented in `src/agents/builtin-agents/model-resolution.ts`:
+
+```typescript title="src/agents/builtin-agents/model-resolution.ts"
+export function applyModelResolution(args: {
+  uiSelectedModel?: string
+  userModel?: string  // From config override
+  requirement: ModelRequirement
+  availableModels: Set<string>
+  systemDefaultModel?: string
+}): ModelResolution | undefined {
+  // Step 1: Check userModel override
+  if (args.userModel) {
+    const parsed = parseModelString(args.userModel)
+    if (args.availableModels.has(parsed.model)) {
+      return { model: parsed.model, variant: parsed.variant }
+    }
+  }
+
+  // Step 2: Check UI-selected model (if mode: "primary")
+  if (args.uiSelectedModel) {
+    const parsed = parseModelString(args.uiSelectedModel)
+    if (args.availableModels.has(parsed.model)) {
+      return { model: parsed.model, variant: parsed.variant }
+    }
+  }
+
+  // Step 3: Walk fallback chain
+  for (const fallback of args.requirement.fallbackChain) {
+    const parsed = parseModelString(fallback)
+    if (args.availableModels.has(parsed.model)) {
+      return { model: parsed.model, variant: parsed.variant }
+    }
+  }
+
+  // Step 4: System default
+  if (args.systemDefaultModel && args.availableModels.has(args.systemDefaultModel)) {
+    return { model: args.systemDefaultModel, variant: undefined }
+  }
+
+  return undefined
+}
+```
+
+## Agent Configuration
+
+Override agent behavior in config:
+
+```jsonc title=".opencode/oh-my-opencode.jsonc"
+{
+  "agents": {
+    "sisyphus": {
+      "model": "gpt-5.4 xhigh",          // Override model
+      "temperature": 0.2,                // Override temperature
+      "instructions": "Custom prompt",   // Override instructions
+      "denied_tools": ["write"]          // Add tool restrictions
+    },
+    "hephaestus": {
+      "category": "ultrabrain"           // Inherit category config
+    }
+  }
+}
+```
+
+### Overridable Fields (21 per agent)
+
+<Accordion title="All Overridable Fields">
+  ```typescript
+  interface AgentOverrideConfig {
+    model?: string                 // Model + variant ("gpt-5.4 xhigh")
+    temperature?: number           // 0.0 - 1.0
+    instructions?: string          // System prompt
+    denied_tools?: string[]        // Tool blocklist
+    pre_task_instructions?: string // Injected before instructions
+    post_task_instructions?: string // Injected after instructions
+    variant?: string               // Model variant (max/high/medium/low)
+    category?: string              // Inherit category config
+    permissions?: string[]         // Allowed file paths
+    // ... 12 more fields
+  }
+  ```
+</Accordion>
+
+## Factory Pattern
+
+Agents use factory functions with static `mode` property:
+
+```typescript title="src/agents/sisyphus.ts"
+import type { AgentFactory, AgentMode } from "./types"
+
+const MODE: AgentMode = "all"
+
+export function createSisyphusAgent(
+  model: string,
+  availableAgents: AvailableAgent[],
+  availableTools: AvailableTool[] = [],
+  availableSkills: AvailableSkill[] = [],
+  availableCategories: AvailableCategory[] = [],
+  useTaskSystem = false,
+): AgentConfig {
+  const instructions = buildDynamicSisyphusPrompt(
+    model,
+    availableAgents,
+    availableTools,
+    availableSkills,
+    availableCategories,
+    useTaskSystem
+  )
+
+  return {
+    instructions,
+    model,
+    temperature: 0.1,
+    // ... more config
+  }
+}
+
+ccreateSisyphusAgent.mode = MODE
+```
+
+### Dynamic Prompt Building
+
+Sisyphus and Hephaestus build prompts dynamically based on available agents/skills/categories:
+
+```typescript title="src/agents/dynamic-agent-prompt-builder.ts"
+export function buildDelegationTable(availableAgents: AvailableAgent[]): string {
+  const rows = availableAgents
+    .filter(a => a.name !== "sisyphus")
+    .map(a => `| ${a.name} | ${a.model} | ${a.description} |`)
+    .join("\n")
+
+  return `
+  ## Available Agents
+  
+  | Agent | Model | Purpose |
+  |-------|-------|---------|
+  ${rows}
+  `
+}
+```
+
+**Result**: Agents see only agents/skills/categories available in current config. No hallucination about missing tools.
+
+## Agent vs Subagent
+
+**Agent** = Primary session (user-facing UI)  
+**Subagent** = Background session (spawned by agent)
+
+```typescript
+// Agent session (user in UI)
+Sisyphus: "I'll delegate this to Hephaestus"
+  ↓
+  call_omo_agent(subagent_type="hephaestus", prompt="Implement feature X")
+  ↓
+// Subagent session (background)
+Hephaestus: "I'll explore the codebase first"
+  ↓
+  grep(pattern="feature.*handler")
+  ↓
+Hephaestus: "Found 3 handlers. Implementing..."
+```
+
+**Key Differences**:
+- **Agent**: Respects UI model selection (if mode: "primary")
+- **Subagent**: Uses own fallback chain (if mode: "subagent")
+- **Background subagent**: Runs async, notifies parent on completion
+- **Sync subagent**: Blocks parent, returns result immediately
+
+## Next Steps
+
+<CardGroup cols={2}>
+  <Card title="Orchestration" icon="diagram-project" href="/concepts/orchestration">
+    Learn how Sisyphus delegates to specialists
+  </Card>
+  <Card title="Configuration" icon="gear" href="/reference/configuration">
+    Configure agent models, prompts, and permissions
+  </Card>
+</CardGroup>

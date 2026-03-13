@@ -1,0 +1,650 @@
+---
+title: "Continuation Hooks"
+description: "Boulder mechanism and loop continuation hooks for persistent task completion"
+---
+
+## Overview
+
+Continuation hooks implement the "boulder" mechanism - forcing sessions to continue when work remains incomplete. These 8 hooks handle todo enforcement, background task notifications, compaction recovery, and the Atlas orchestrator. They ensure agents complete their work relentlessly.
+
+## Hook Events
+
+Continuation hooks primarily respond to:
+- `session.idle` - When session is waiting (primary boulder trigger)
+- `session.error` - To detect aborts and failures
+- `session.compacted` - After conversation history is compressed
+- `session.deleted` - For cleanup
+
+## The Boulder Mechanism
+
+The "boulder" keeps rolling - sessions continue automatically when todos remain incomplete.
+
+**Philosophy:** Like Sisyphus pushing the boulder uphill, the agent must complete all tasks before resting.
+
+**Implementation:** Two hooks implement boulder:
+1. `todoContinuationEnforcer` - For main Sisyphus sessions
+2. `atlasHook` - For boulder/ralph/subagent sessions
+
+---
+
+## Primary Boulder Hook
+
+### todoContinuationEnforcer
+
+Forces continuation when incomplete todos remain in main sessions.
+
+**Events:** `event` (session.idle, session.error, session.deleted)
+
+**Hook signature:**
+```typescript
+createTodoContinuationEnforcer(
+  ctx: PluginContext,
+  options: {
+    backgroundManager?: BackgroundManager
+    isContinuationStopped?: (sessionID: string) => boolean
+    shouldSkipContinuation?: (sessionID: string) => boolean
+  }
+): {
+  event: (input: { event: { type: string; properties?: unknown } }) => Promise<void>
+  markRecovering: (sessionID: string) => void
+  markRecoveryComplete: (sessionID: string) => void
+  dispose: () => void
+}
+```
+
+**Decision gate (session.idle):**
+```
+session.idle event
+  → Is main session? (not prometheus/compaction)
+  → No abort detected? (ABORT_WINDOW_MS = 3s)
+  → Todos incomplete? (via SessionTodoStatus)
+  → No background tasks running?
+  → Cooldown passed? (CONTINUATION_COOLDOWN_MS = 30s)
+  → Failure count < max? (MAX_CONSECUTIVE_FAILURES = 5)
+  → Start 2s countdown toast
+  → Inject CONTINUATION_PROMPT
+```
+
+**Constants:**
+```typescript
+const DEFAULT_SKIP_AGENTS = ["prometheus", "compaction"]
+const CONTINUATION_COOLDOWN_MS = 30_000  // 30s between injections
+const MAX_CONSECUTIVE_FAILURES = 5
+const FAILURE_RESET_WINDOW_MS = 5 * 60_000  // 5min
+const COUNTDOWN_SECONDS = 2
+const ABORT_WINDOW_MS = 3000  // Grace period after abort
+```
+
+**Session state:**
+```typescript
+interface SessionState {
+  failureCount: number         // Consecutive failures
+  lastFailureAt?: number       // Timestamp for reset window
+  abortDetectedAt?: number     // Abort signal timestamp
+  cooldownUntil?: number       // Next injection allowed after
+  countdownTimer?: Timer       // Active countdown reference
+}
+```
+
+**Continuation prompt:**
+```typescript
+const CONTINUATION_PROMPT = `Continue working on your incomplete tasks.
+
+Current todo status: [X incomplete todos]
+
+Proceed methodically:
+1. Review remaining todos
+2. Complete next actionable task
+3. Update todo status
+4. Continue until all tasks complete`
+```
+
+**Abort detection:**
+```typescript
+// session.error event
+if (error?.name === "MessageAbortedError" || error?.name === "AbortError") {
+  state.abortDetectedAt = Date.now()
+  sessionStateStore.cancelCountdown(sessionID)
+}
+
+// session.idle check
+const timeSinceAbort = Date.now() - (state.abortDetectedAt ?? 0)
+if (timeSinceAbort < ABORT_WINDOW_MS) {
+  return  // Skip continuation, user just aborted
+}
+```
+
+**Failure backoff:**
+```typescript
+if (state.failureCount >= MAX_CONSECUTIVE_FAILURES) {
+  const timeSinceLastFailure = Date.now() - (state.lastFailureAt ?? 0)
+  if (timeSinceLastFailure < FAILURE_RESET_WINDOW_MS) {
+    return  // Pause for 5min after 5 consecutive failures
+  }
+  state.failureCount = 0  // Reset after cooldown
+}
+```
+
+**Countdown toast:**
+```typescript
+// 2-second countdown before injection
+const timer = setInterval(() => {
+  countdown--
+  if (countdown > 0) {
+    ctx.client.tui.showToast({
+      body: {
+        title: "Continuing session",
+        message: `Resuming in ${countdown}s...`,
+        variant: "info"
+      }
+    })
+  } else {
+    clearInterval(timer)
+    injectContinuationPrompt(sessionID)
+  }
+}, 1000)
+```
+
+**Recovery callbacks:**
+```typescript
+// Session recovery hook can register callbacks
+sessionRecovery.setOnAbortCallback((sessionID) => {
+  todoContinuationEnforcer.markRecovering(sessionID)
+})
+
+sessionRecovery.setOnRecoveryCompleteCallback((sessionID) => {
+  todoContinuationEnforcer.markRecoveryComplete(sessionID)
+})
+```
+
+**Disposable:** Cleans up timers and state on plugin unload.
+
+**Configuration:**
+```jsonc
+"disabled_hooks": ["todo-continuation-enforcer"]  // Disable boulder
+```
+
+---
+
+## Atlas Orchestrator
+
+### atlasHook
+
+Master orchestrator for boulder/ralph/subagent sessions.
+
+**Events:** `event`, `tool.execute.before`, `tool.execute.after`
+
+**Hook signature:**
+```typescript
+createAtlasHook(
+  ctx: PluginContext,
+  options: {
+    directory: string
+    backgroundManager: BackgroundManager
+    isContinuationStopped: (sessionID: string) => boolean
+    shouldSkipContinuation: (sessionID: string) => boolean
+    agentOverrides?: AgentOverrides
+    autoCommit?: boolean
+  }
+): {
+  event: (input) => Promise<void>
+  "tool.execute.before": (input, output) => Promise<void>
+  "tool.execute.after": (input, output) => Promise<void>
+}
+```
+
+**Decision gate (session.idle):**
+```
+session.idle event
+  → Is boulder/ralph/atlas session? (session-last-agent.ts)
+  → Is there an abort signal? (is-abort-error.ts)
+  → Failure count < max? (state.promptFailureCount)
+  → No running background tasks?
+  → Agent matches expected? (recent-model-resolver.ts)
+  → Plan complete? (todo status check)
+  → Cooldown passed? (5s between injections)
+  → Inject continuation prompt (boulder-continuation-injector.ts)
+```
+
+**Session detection:**
+```typescript
+// Determines if session is atlas-managed
+function isBoulderSession(sessionID: string): boolean {
+  const agentName = getSessionLastAgent(sessionID)
+  return [
+    "ralph",
+    "atlas",
+    "boulder",
+    "task",  // Task-spawned subagents
+  ].includes(agentName)
+}
+```
+
+**Write/edit policy enforcement:**
+```typescript
+// tool.execute.before
+if (tool === "write" || tool === "edit") {
+  const policy = getWriteEditPolicy(sessionID)
+
+  if (policy === "block") {
+    throw new Error("Write/edit blocked by Atlas policy")
+  }
+
+  if (policy === "warn") {
+    output.args._atlas_warning = "Atlas recommends Read before Write"
+  }
+}
+```
+
+**Verification reminders:**
+```typescript
+// tool.execute.after
+if (tool === "write" || tool === "edit") {
+  output.output += `\n\n<ATLAS_REMINDER>
+  Verify your changes:
+  1. Read the file back to confirm correctness
+  2. Run relevant tests if available
+  3. Check for unintended side effects
+  </ATLAS_REMINDER>`
+}
+```
+
+**State per session:**
+```typescript
+interface SessionState {
+  promptFailureCount: number  // Consecutive failures
+  lastAgentName?: string      // Track agent changes
+  lastModelID?: string        // Track model changes
+}
+```
+
+**Configuration:**
+```jsonc
+"disabled_hooks": ["atlas"],  // Disable Atlas orchestration
+
+"start_work": {
+  "auto_commit": true  // Atlas uses this for git operations
+}
+```
+
+---
+
+## Continuation Control
+
+### stopContinuationGuard
+
+Handles `/stop-continuation` command to pause boulder mechanism.
+
+**Events:** `event`, `chat.message`
+
+**Hook signature:**
+```typescript
+interface StopContinuationGuard {
+  event: (input: { event: { type: string; properties?: unknown } }) => Promise<void>
+  "chat.message": (input: { sessionID?: string }) => Promise<void>
+  stop: (sessionID: string) => void
+  isStopped: (sessionID: string) => boolean
+  clear: (sessionID: string) => void
+}
+```
+
+**Usage:**
+```typescript
+// Stop continuation for a session
+stopContinuationGuard.stop(sessionID)
+
+// Check if stopped
+if (stopContinuationGuard.isStopped(sessionID)) {
+  return  // Skip boulder injection
+}
+
+// Resume continuation
+stopContinuationGuard.clear(sessionID)
+```
+
+**Auto-clear on new message:**
+```typescript
+// chat.message event
+if (sessionID && stoppedSessions.has(sessionID)) {
+  clear(sessionID)  // User sent message, resume boulder
+}
+```
+
+**Background task cancellation:**
+```typescript
+// When stopping continuation, cancel descendant background tasks
+const cancellableTasks = backgroundManager
+  .getAllDescendantTasks(sessionID)
+  .filter(task => task.status === "running" || task.status === "pending")
+
+await Promise.allSettled(
+  cancellableTasks.map(task =>
+    backgroundManager.cancelTask(task.id, {
+      source: "stop-continuation",
+      reason: "Continuation stopped via /stop-continuation",
+      abortSession: task.status === "running"
+    })
+  )
+)
+```
+
+**Configuration:**
+```jsonc
+"disabled_hooks": ["stop-continuation-guard"]  // Disable /stop-continuation command
+```
+
+---
+
+## GPT-Specific Continuation
+
+### gptPermissionContinuation
+
+Injects "permission tail" continuation for GPT models (they tend to stop mid-task).
+
+**Events:** `session.idle`
+
+**Hook signature:**
+```typescript
+createGptPermissionContinuationHook(
+  ctx: PluginContext,
+  options: {
+    isContinuationStopped?: (sessionID: string) => boolean
+  }
+): {
+  event: (input) => Promise<void>
+  wasRecentlyInjected: (sessionID: string) => boolean
+}
+```
+
+**GPT behavior:**
+GPT models often output:
+```
+Shall I proceed with the implementation?
+```
+
+Instead of just continuing, they wait for permission.
+
+**Permission tail injection:**
+```typescript
+const PERMISSION_TAIL = "Yes, proceed. No need to ask for permission - just continue your work."
+
+// Inject immediately on session.idle if GPT model detected
+if (isGptModel(modelID) && outputEndsWithQuestion(lastMessage)) {
+  injectMessage(sessionID, PERMISSION_TAIL)
+  markRecentlyInjected(sessionID)  // 5s cooldown
+}
+```
+
+**Cooldown tracking:**
+```typescript
+// Other hooks can check if GPT permission was recently injected
+function wasRecentlyInjected(sessionID: string): boolean {
+  const lastInjection = injectionTimestamps.get(sessionID)
+  return lastInjection && (Date.now() - lastInjection) < 5000
+}
+
+// Used by todoContinuationEnforcer to avoid double-injection
+if (gptPermissionContinuation?.wasRecentlyInjected(sessionID)) {
+  return  // Skip todo continuation, GPT permission just injected
+}
+```
+
+**Configuration:**
+```jsonc
+"disabled_hooks": ["gpt-permission-continuation"]
+```
+
+---
+
+## Compaction Recovery
+
+### compactionContextInjector
+
+Re-injects context after conversation compaction.
+
+**Events:** `session.compacted`
+
+**Hook signature:**
+```typescript
+createCompactionContextInjector(options: {
+  ctx: PluginContext
+  backgroundManager: BackgroundManager
+}): (input, output) => Promise<void>
+```
+
+**Behavior:**
+```typescript
+// After compaction, re-inject:
+// 1. Current directory AGENTS.md
+// 2. Active background task summaries
+// 3. Recent todo status
+
+output.compactedMessages.unshift({
+  role: "system",
+  content: [{
+    type: "text",
+    text: `<CONTEXT_RESTORATION>
+    ${agentsMdContent}
+    
+    Active background tasks: ${taskSummaries}
+    
+    Todo status: ${todoStatus}
+    </CONTEXT_RESTORATION>`
+  }]
+})
+```
+
+**Configuration:**
+```jsonc
+"disabled_hooks": ["compaction-context-injector"]
+```
+
+---
+
+### compactionTodoPreserver
+
+Preserves todo messages through compaction (prevents todo loss).
+
+**Events:** `session.compacted`
+
+**Behavior:**
+```typescript
+// Extract todos from pre-compaction messages
+const todos = extractTodos(input.messages)
+
+// Append to compacted messages
+if (todos.length > 0) {
+  output.compactedMessages.push({
+    role: "system",
+    content: [{
+      type: "text",
+      text: `<TODO_PRESERVATION>
+      Preserved todos from compacted history:
+      ${todos.join('\n')}
+      </TODO_PRESERVATION>`
+    }]
+  })
+}
+```
+
+**Configuration:**
+```jsonc
+"disabled_hooks": ["compaction-todo-preserver"]
+```
+
+---
+
+## Background Task Integration
+
+### backgroundNotificationHook
+
+Sends notifications when background tasks complete.
+
+**Events:** `event` (background task events)
+
+**Hook signature:**
+```typescript
+createBackgroundNotificationHook(
+  backgroundManager: BackgroundManager
+): (input) => Promise<void>
+```
+
+**Behavior:**
+```typescript
+// Background task completed
+if (event.type === "background.task.completed") {
+  const task = event.properties.task
+
+  // Send OS notification
+  await sendNotification({
+    title: `Task completed: ${task.label}`,
+    message: task.result?.summary ?? "Task finished successfully",
+    sound: true
+  })
+
+  // Inject result into parent session
+  if (task.parentSessionID) {
+    await injectBackgroundResult(task.parentSessionID, task.result)
+  }
+}
+```
+
+**Configuration:**
+```jsonc
+"disabled_hooks": ["background-notification"]
+```
+
+---
+
+## Unstable Agent Monitoring
+
+### unstableAgentBabysitter
+
+Monitors unstable agent behavior across sessions.
+
+**Events:** `session.idle`, `session.error`
+
+**Hook signature:**
+```typescript
+createUnstableAgentBabysitter(options: {
+  ctx: PluginContext
+  backgroundManager: BackgroundManager
+  pluginConfig: OhMyOpenCodeConfig
+}): (input) => Promise<void>
+```
+
+**Tracked behaviors:**
+- Repeated tool failures
+- Infinite loops
+- Stagnation (no progress)
+- Excessive API calls
+
+**Intervention:**
+```typescript
+if (isUnstableBehavior(sessionID)) {
+  await ctx.client.tui.showToast({
+    body: {
+      title: "Unstable behavior detected",
+      message: "Consider aborting and retrying with different approach",
+      variant: "warning"
+    }
+  })
+
+  // Optional: Auto-abort after threshold
+  if (config.babysitting?.auto_abort) {
+    await ctx.client.session.abort({ path: { id: sessionID } })
+  }
+}
+```
+
+**Configuration:**
+```jsonc
+"babysitting": {
+  "enabled": true,
+  "auto_abort": false,
+  "stagnation_threshold": 5  // Minutes without progress
+}
+```
+
+---
+
+## Hook Composition
+
+Continuation hooks are created via `createContinuationHooks()` in `src/plugin/hooks/create-continuation-hooks.ts`:
+
+```typescript
+export function createContinuationHooks(args: {
+  ctx: PluginContext
+  pluginConfig: OhMyOpenCodeConfig
+  isHookEnabled: (hookName: HookName) => boolean
+  safeHookEnabled: boolean
+  backgroundManager: BackgroundManager
+  sessionRecovery: SessionRecovery | null
+}): ContinuationHooks
+```
+
+**Dependency wiring:**
+```typescript
+// stopContinuationGuard provides isStopped() to other hooks
+const stopContinuationGuard = createStopContinuationGuardHook(ctx, { backgroundManager })
+
+// gptPermissionContinuation provides wasRecentlyInjected()
+const gptPermissionContinuation = createGptPermissionContinuationHook(ctx, {
+  isContinuationStopped: stopContinuationGuard?.isStopped
+})
+
+// todoContinuationEnforcer uses both
+const todoContinuationEnforcer = createTodoContinuationEnforcer(ctx, {
+  backgroundManager,
+  isContinuationStopped: stopContinuationGuard?.isStopped,
+  shouldSkipContinuation: (sessionID) =>
+    gptPermissionContinuation?.wasRecentlyInjected(sessionID) ?? false
+})
+
+// Register recovery callbacks
+if (sessionRecovery && todoContinuationEnforcer) {
+  sessionRecovery.setOnAbortCallback(todoContinuationEnforcer.markRecovering)
+  sessionRecovery.setOnRecoveryCompleteCallback(todoContinuationEnforcer.markRecoveryComplete)
+}
+```
+
+---
+
+## Disabling Hooks
+
+```jsonc
+"disabled_hooks": [
+  "todo-continuation-enforcer",  // Disable main boulder
+  "atlas",                       // Disable Atlas orchestration
+  "gpt-permission-continuation", // Disable GPT permission tail
+  "stop-continuation-guard",     // Disable /stop-continuation
+  "compaction-context-injector",
+  "compaction-todo-preserver",
+  "background-notification",
+  "unstable-agent-babysitter"
+]
+```
+
+**Disable boulder entirely:**
+```jsonc
+"disabled_hooks": [
+  "todo-continuation-enforcer",
+  "atlas"
+]
+```
+
+---
+
+## See Also
+
+<CardGroup cols={3}>
+  <Card title="Session Hooks" icon="circle-play" href="/api/hooks/session-hooks">
+    Session lifecycle management
+  </Card>
+  <Card title="Tool Guard Hooks" icon="shield" href="/api/hooks/tool-guard-hooks">
+    Pre/post tool execution hooks
+  </Card>
+  <Card title="Transform Hooks" icon="wand-magic-sparkles" href="/api/hooks/transform-hooks">
+    Message transformation hooks
+  </Card>
+</CardGroup>

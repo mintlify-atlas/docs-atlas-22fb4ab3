@@ -1,0 +1,402 @@
+---
+title: Agent Configuration
+description: Configure the 14 overridable agents with 21+ customization options each
+---
+
+## Overview
+
+Oh My OpenAgent provides 14 overridable agents, each with 21+ configuration fields. Agent configurations support inheritance from categories and use a 4-step model resolution pipeline.
+
+## Agent Override Schema
+
+Each agent in the `agents` object accepts these fields:
+
+<ParamField path="model" type="string" optional deprecated>
+  **Deprecated**: Use `category` instead. Model is now inherited from category defaults.
+  
+  Direct model specification (e.g., `"anthropic/claude-opus-4-6"`).
+</ParamField>
+
+<ParamField path="category" type="string" optional>
+  Category name to inherit model and settings from. Overrides default category for this agent.
+  
+  Example: `"ultrabrain"`, `"quick"`, `"visual-engineering"`
+</ParamField>
+
+<ParamField path="fallback_models" type="string | string[]" optional>
+  Model fallback chain. Can be single model or array:
+  ```json
+  "fallback_models": ["gpt-5.4", "claude-opus-4-6", "gemini-3.1-pro"]
+  ```
+</ParamField>
+
+<ParamField path="variant" type="string" optional>
+  Model variant for extended thinking/reasoning:
+  - Anthropic: `"high"`, `"medium"`, `"low"`
+  - OpenAI: `"medium"`, `"high"`, `"xhigh"`
+  - Google: `"high"`, `"medium"`
+</ParamField>
+
+<ParamField path="skills" type="string[]" optional>
+  Skill names to inject into agent prompt:
+  ```json
+  "skills": ["git-master", "frontend-ui-ux", "playwright"]
+  ```
+</ParamField>
+
+<ParamField path="temperature" type="number" default="0.1">
+  Model temperature (0-2). Higher = more creative, lower = more deterministic.
+</ParamField>
+
+<ParamField path="top_p" type="number" optional>
+  Nucleus sampling parameter (0-1)
+</ParamField>
+
+<ParamField path="prompt" type="string" optional>
+  **Replaces** the agent's default system prompt entirely.
+</ParamField>
+
+<ParamField path="prompt_append" type="string" optional>
+  **Appends** to the agent's default system prompt. Supports `file://` URIs:
+  - Absolute: `file:///home/user/context.md`
+  - Relative: `file://./docs/context.md`
+  - Home: `file://~/context.md`
+</ParamField>
+
+<ParamField path="tools" type="Record<string, boolean>" optional>
+  Enable/disable specific tools:
+  ```json
+  "tools": {
+    "write": false,
+    "edit": false,
+    "task": true
+  }
+  ```
+</ParamField>
+
+<ParamField path="disable" type="boolean" default="false">
+  Completely disable this agent
+</ParamField>
+
+<ParamField path="description" type="string" optional>
+  Human-readable agent description shown in UI
+</ParamField>
+
+<ParamField path="mode" type="'subagent' | 'primary' | 'all'" optional>
+  Agent execution mode:
+  - `primary`: Respects UI-selected model, uses fallback chain
+  - `subagent`: Uses own fallback chain, ignores UI selection
+  - `all`: Available in both contexts
+</ParamField>
+
+<ParamField path="color" type="string" optional>
+  Agent color in hex format (e.g., `"#3B82F6"`). Must match regex `^#[0-9A-Fa-f]{6}$`.
+</ParamField>
+
+<ParamField path="permission" type="AgentPermission" optional>
+  Permission settings for agent actions
+</ParamField>
+
+<ParamField path="maxTokens" type="number" optional>
+  Maximum response tokens. Passed directly to OpenCode SDK.
+</ParamField>
+
+<ParamField path="thinking" type="object" optional>
+  Extended thinking configuration (Anthropic):
+  ```json
+  "thinking": {
+    "type": "enabled",
+    "budgetTokens": 10000
+  }
+  ```
+</ParamField>
+
+<ParamField path="reasoningEffort" type="'low' | 'medium' | 'high' | 'xhigh'" optional>
+  Reasoning effort level (OpenAI). Overrides category and default settings.
+</ParamField>
+
+<ParamField path="textVerbosity" type="'low' | 'medium' | 'high'" optional>
+  Text verbosity level
+</ParamField>
+
+<ParamField path="providerOptions" type="Record<string, unknown>" optional>
+  Provider-specific options passed directly to OpenCode SDK
+</ParamField>
+
+<ParamField path="ultrawork" type="object" optional>
+  Per-message model override when `ultrawork` keyword detected:
+  ```json
+  "ultrawork": {
+    "model": "openai/gpt-5.4",
+    "variant": "xhigh"
+  }
+  ```
+</ParamField>
+
+<ParamField path="compaction" type="object" optional>
+  Model used for context compaction:
+  ```json
+  "compaction": {
+    "model": "anthropic/claude-haiku-4-5",
+    "variant": "low"
+  }
+  ```
+</ParamField>
+
+## Overridable Agents
+
+### Primary Agents
+
+<Accordion title="sisyphus">
+  **Main orchestrator** - Plans and delegates work to specialized agents.
+  
+  **Default Model**: `claude-opus-4-6 max`  
+  **Mode**: `all`  
+  **Temperature**: `0.1`  
+  **Fallback Chain**: `kimi-k2p5 → gpt-5.4 medium → glm-5 → big-pickle`
+  
+  **Default Tools**: All 26 tools enabled
+</Accordion>
+
+<Accordion title="hephaestus">
+  **Autonomous deep worker** - Handles complex implementation tasks.
+  
+  **Default Model**: `gpt-5.3-codex medium`  
+  **Mode**: `all`  
+  **Temperature**: `0.1`  
+  **Fallback Chain**: `gpt-5.4 medium` (Copilot only)
+  
+  **Special Field**: `allow_non_gpt_model` (boolean) - Override GPT requirement
+</Accordion>
+
+<Accordion title="atlas">
+  **Todo-list orchestrator** - Manages task lists and execution flow.
+  
+  **Default Model**: `claude-sonnet-4-6`  
+  **Mode**: `primary`  
+  **Temperature**: `0.1`  
+  **Fallback Chain**: `gpt-5.4 medium`
+  
+  **Denied Tools**: `task`, `call_omo_agent`
+</Accordion>
+
+<Accordion title="sisyphus-junior">
+  **Category-spawned executor** - Handles delegated tasks from categories.
+  
+  **Default Model**: `claude-sonnet-4-6`  
+  **Mode**: `all`  
+  **Temperature**: `0.1`  
+  **Fallback Chain**: User-configurable via category
+</Accordion>
+
+### Subagents
+
+<Accordion title="oracle">
+  **Read-only consultant** - Provides analysis without making changes.
+  
+  **Default Model**: `gpt-5.4 high`  
+  **Mode**: `subagent`  
+  **Temperature**: `0.1`  
+  **Fallback Chain**: `gemini-3.1-pro high → claude-opus-4-6 max`
+  
+  **Denied Tools**: `write`, `edit`, `task`, `call_omo_agent`
+</Accordion>
+
+<Accordion title="librarian">
+  **External docs/code search** - Searches documentation and external repositories.
+  
+  **Default Model**: `gemini-3-flash`  
+  **Mode**: `subagent`  
+  **Temperature**: `0.1`  
+  **Fallback Chain**: `minimax-m2.5-free → big-pickle`
+  
+  **Denied Tools**: `write`, `edit`, `task`, `call_omo_agent`
+</Accordion>
+
+<Accordion title="explore">
+  **Contextual grep** - Explores codebase with intelligent search.
+  
+  **Default Model**: `grok-code-fast-1`  
+  **Mode**: `subagent`  
+  **Temperature**: `0.1`  
+  **Fallback Chain**: `minimax-m2.5-free → claude-haiku-4-5 → gpt-5-nano`
+  
+  **Denied Tools**: `write`, `edit`, `task`, `call_omo_agent`
+</Accordion>
+
+<Accordion title="multimodal-looker">
+  **PDF/image analysis** - Analyzes visual content and PDFs.
+  
+  **Default Model**: `gpt-5.3-codex medium`  
+  **Mode**: `subagent`  
+  **Temperature**: `0.1`  
+  **Fallback Chain**: `k2p5 → gemini-3-flash → glm-4.6v → gpt-5-nano`
+  
+  **Allowed Tools**: ONLY `read` (all others denied)
+</Accordion>
+
+<Accordion title="metis">
+  **Pre-planning consultant** - Helps formulate plans before execution.
+  
+  **Default Model**: `claude-opus-4-6 max`  
+  **Mode**: `subagent`  
+  **Temperature**: `0.3` (higher for creativity)
+  **Fallback Chain**: `gpt-5.4 high → gemini-3.1-pro high`
+</Accordion>
+
+<Accordion title="momus">
+  **Plan reviewer** - Reviews and critiques plans for quality.
+  
+  **Default Model**: `gpt-5.4 xhigh`  
+  **Mode**: `subagent`  
+  **Temperature**: `0.1`  
+  **Fallback Chain**: `claude-opus-4-6 max → gemini-3.1-pro high`
+  
+  **Denied Tools**: `write`, `edit`, `task`
+</Accordion>
+
+### Internal Agents
+
+<Accordion title="build">
+  **Build agent** - Handles build and compilation tasks.
+</Accordion>
+
+<Accordion title="plan">
+  **Plan agent** - Alternative planning agent.
+</Accordion>
+
+<Accordion title="prometheus">
+  **Strategic planner** - Internal planner for complex workflows.
+  
+  **Default Model**: `claude-opus-4-6 max`  
+  **Temperature**: `0.1`  
+  **Fallback Chain**: `gpt-5.4 high → gemini-3.1-pro`
+</Accordion>
+
+<Accordion title="OpenCode-Builder">
+  **OpenCode builder** - Specialized for OpenCode development.
+</Accordion>
+
+## Model Resolution Pipeline
+
+Agents resolve their model through 4 steps:
+
+1. **Override**: User-specified `model` in agent config
+2. **Category Default**: Model from assigned `category`
+3. **Provider Fallback**: Agent's `fallback_models` chain
+4. **System Default**: Plugin's ultimate fallback
+
+## Configuration Examples
+
+<CodeGroup>
+```json Basic Override
+{
+  "agents": {
+    "sisyphus": {
+      "category": "ultrabrain",
+      "temperature": 0.2,
+      "skills": ["git-master", "frontend-ui-ux"]
+    }
+  }
+}
+```
+
+```json Advanced Configuration
+{
+  "agents": {
+    "hephaestus": {
+      "model": "openai/gpt-5.4",
+      "variant": "high",
+      "fallback_models": [
+        "anthropic/claude-opus-4-6",
+        "google/gemini-3.1-pro"
+      ],
+      "temperature": 0.15,
+      "maxTokens": 8000,
+      "thinking": {
+        "type": "enabled",
+        "budgetTokens": 5000
+      },
+      "prompt_append": "file://./docs/hephaestus-context.md",
+      "tools": {
+        "write": true,
+        "edit": true,
+        "bash": false
+      }
+    }
+  }
+}
+```
+
+```json Disable Agent
+{
+  "agents": {
+    "explore": {
+      "disable": true
+    }
+  }
+}
+```
+
+```json Ultrawork Override
+{
+  "agents": {
+    "sisyphus": {
+      "model": "anthropic/claude-sonnet-4-6",
+      "ultrawork": {
+        "model": "openai/gpt-5.4",
+        "variant": "xhigh"
+      }
+    }
+  }
+}
+```
+
+```json Category Inheritance
+{
+  "categories": {
+    "ultrabrain": {
+      "model": "openai/gpt-5.4",
+      "variant": "xhigh",
+      "temperature": 0.1
+    }
+  },
+  "agents": {
+    "sisyphus": {
+      "category": "ultrabrain",
+      "skills": ["git-master"]
+    },
+    "hephaestus": {
+      "category": "ultrabrain",
+      "temperature": 0.05
+    }
+  }
+}
+```
+</CodeGroup>
+
+## Tool Restrictions
+
+Some agents have default tool restrictions for safety:
+
+| Agent | Denied Tools | Reason |
+|-------|-------------|--------|
+| oracle | write, edit, task, call_omo_agent | Read-only consultant |
+| librarian | write, edit, task, call_omo_agent | External search only |
+| explore | write, edit, task, call_omo_agent | Codebase exploration |
+| multimodal-looker | ALL except read | Vision analysis only |
+| atlas | task, call_omo_agent | Todo orchestration |
+| momus | write, edit, task | Review only |
+
+You can override these restrictions using the `tools` field.
+
+## Agent Modes
+
+### Primary Mode
+Respects UI-selected model and uses fallback chain when model unavailable.
+
+### Subagent Mode
+Ignores UI selection, always uses own fallback chain for consistency.
+
+### All Mode
+Available in both primary and subagent contexts (e.g., Sisyphus, Hephaestus).

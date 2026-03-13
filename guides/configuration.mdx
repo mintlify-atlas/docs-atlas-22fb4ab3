@@ -1,0 +1,515 @@
+---
+title: "Configuration"
+description: "Configure Oh My OpenAgent with multi-level JSONC files"
+---
+
+## Overview
+
+Oh My OpenAgent uses a multi-level configuration system with intelligent merging:
+
+1. **System defaults** - Built-in fallbacks
+2. **User config** - `~/.config/opencode/oh-my-opencode.jsonc`
+3. **Project config** - `.opencode/oh-my-opencode.jsonc`
+
+Project config overrides user config, which overrides system defaults.
+
+## Configuration Locations
+
+<CardGroup cols={2}>
+  <Card title="User Config" icon="user">
+    `~/.config/opencode/oh-my-opencode.jsonc`
+    
+    Global settings for all projects
+  </Card>
+  <Card title="Project Config" icon="folder">
+    `.opencode/oh-my-opencode.jsonc`
+    
+    Project-specific overrides
+  </Card>
+</CardGroup>
+
+<Info>
+Both `.jsonc` and `.json` extensions work. JSONC supports comments and trailing commas.
+</Info>
+
+## Merge Behavior
+
+Different fields use different merge strategies:
+
+<Accordion title="Deep Merge Fields">
+  These fields recursively merge objects:
+  
+  - `agents` - Agent configuration deep merged
+  - `categories` - Category definitions deep merged
+  - `claude_code` - Claude Code integration settings
+  
+  **Example:**
+  ```jsonc
+  // User config
+  {
+    "agents": {
+      "sisyphus": { "temperature": 0.7 }
+    }
+  }
+  
+  // Project config
+  {
+    "agents": {
+      "sisyphus": { "model": "claude-opus-4-6" }
+    }
+  }
+  
+  // Result: Both fields present
+  {
+    "agents": {
+      "sisyphus": {
+        "temperature": 0.7,
+        "model": "claude-opus-4-6"
+      }
+    }
+  }
+  ```
+</Accordion>
+
+<Accordion title="Set Union Fields">
+  These array fields concatenate and deduplicate:
+  
+  - `disabled_agents`
+  - `disabled_hooks`
+  - `disabled_mcps`
+  - `disabled_skills`
+  - `disabled_commands`
+  - `disabled_tools`
+  
+  **Example:**
+  ```jsonc
+  // User config
+  { "disabled_hooks": ["think-mode", "ralph-loop"] }
+  
+  // Project config
+  { "disabled_hooks": ["ralph-loop", "atlas"] }
+  
+  // Result: Set union (deduplicated)
+  { "disabled_hooks": ["think-mode", "ralph-loop", "atlas"] }
+  ```
+</Accordion>
+
+<Accordion title="Override Fields">
+  All other fields: project value replaces user value completely:
+  
+  - `tmux`
+  - `background`
+  - `lsp`
+  - `experimental`
+  - Most feature flags
+</Accordion>
+
+## Complete Configuration Schema
+
+See the [Configuration Schema API reference](/api/config/schema) for the complete Zod schema.
+
+### Core Settings
+
+```jsonc
+{
+  "$schema": "node_modules/oh-my-opencode/dist/oh-my-opencode.schema.json",
+  
+  // Agent configuration
+  "agents": {
+    "sisyphus": {
+      "mode": "primary",  // "primary" | "subagent" | "all"
+      "model": "claude-opus-4-6",
+      "temperature": 0.7,
+      "reasoning_effort": "medium",
+      "max_tokens": 16000,
+      "system_prompt": "Custom instructions...",
+      "allowed_tools": ["edit", "read", "bash"],  // null = all
+      "denied_tools": ["write"],  // Explicit denials
+      "fallback_chain": ["kimi-k2.5", "glm-5"]
+    },
+    "hephaestus": {
+      "mode": "subagent",
+      "model": "gpt-5.3-codex"
+    }
+    // See /api/config/agents for all 14 agents
+  },
+  
+  // Category configuration
+  "categories": {
+    "ultrabrain": {
+      "model": "gpt-5.4",
+      "reasoning_effort": "high",
+      "prompt_append": "Think deeply about edge cases..."
+    },
+    "visual-engineering": {
+      "model": "claude-opus-4-6",
+      "skills": ["frontend-ui-ux"]
+    },
+    "custom-category": {
+      "model": "gemini-2.0-pro",
+      "description": "For data analysis tasks",
+      "skills": ["data-science"]
+    }
+  },
+  
+  // Disable specific features
+  "disabled_agents": ["momus"],
+  "disabled_hooks": ["think-mode"],
+  "disabled_mcps": [],
+  "disabled_skills": [],
+  "disabled_commands": [],
+  "disabled_tools": []
+}
+```
+
+### Feature Configurations
+
+<Tabs>
+  <Tab title="Tmux">
+    ```jsonc
+    {
+      "tmux": {
+        "enabled": true,
+        "layout": "main-vertical",  // "main-horizontal" | "tiled"
+        "main_pane_size": 60,  // Percentage
+        "main_pane_min_width": 120,  // Columns
+        "agent_pane_min_width": 40
+      }
+    }
+    ```
+  </Tab>
+  
+  <Tab title="Background Agents">
+    ```jsonc
+    {
+      "background": {
+        "enabled": true,
+        "max_concurrent_per_model": 5,
+        "max_concurrent_per_provider": 5,
+        "default_timeout_ms": 300000,  // 5 minutes
+        "toast_notifications": true
+      }
+    }
+    ```
+  </Tab>
+  
+  <Tab title="LSP">
+    ```jsonc
+    {
+      "lsp": {
+        "enabled": true,
+        "auto_install_servers": true,
+        "custom_servers": {
+          "typescript": {
+            "command": "typescript-language-server",
+            "args": ["--stdio"],
+            "filetypes": ["typescript", "typescriptreact"]
+          }
+        }
+      }
+    }
+    ```
+  </Tab>
+  
+  <Tab title="Experimental">
+    ```jsonc
+    {
+      "experimental": {
+        "ralph_loop": {
+          "enabled": true,
+          "max_iterations": 50,
+          "state_file": ".sisyphus/ralph-loop.local.md"
+        },
+        "todo_continuation": {
+          "enabled": true
+        },
+        "aggressive_truncation": false,
+        "safe_hook_creation": true,
+        "auto_resume": false
+      }
+    }
+    ```
+  </Tab>
+</Tabs>
+
+## Agent Configuration
+
+See the [Agent Configuration API reference](/api/config/agents) for detailed agent options.
+
+### Agent Modes
+
+<CardGroup cols={3}>
+  <Card title="primary" icon="star">
+    Uses the UI-selected model
+    
+    Best for: Main orchestrators
+  </Card>
+  <Card title="subagent" icon="robot">
+    Uses independent model selection
+    
+    Best for: Specialized workers
+  </Card>
+  <Card title="all" icon="layer-group">
+    Available in both modes
+    
+    Best for: Utility agents
+  </Card>
+</CardGroup>
+
+### Model Resolution
+
+Models resolve in 4 steps:
+
+<Steps>
+  <Step title="Agent override">
+    Explicit `model` in agent config
+    
+    ```jsonc
+    { "agents": { "sisyphus": { "model": "claude-opus-4-6" } } }
+    ```
+  </Step>
+  
+  <Step title="Category default">
+    Model from category when delegating
+    
+    ```jsonc
+    { "categories": { "ultrabrain": { "model": "gpt-5.4" } } }
+    ```
+  </Step>
+  
+  <Step title="Provider fallback">
+    Agent's fallback chain
+    
+    ```jsonc
+    { "agents": { "sisyphus": { "fallback_chain": ["kimi-k2.5", "glm-5"] } } }
+    ```
+  </Step>
+  
+  <Step title="System default">
+    Built-in defaults per agent
+  </Step>
+</Steps>
+
+## Category Configuration
+
+See the [Category Configuration API reference](/api/config/categories) for complete options.
+
+8 built-in categories:
+
+- `visual-engineering` - Frontend, UI/UX, design
+- `ultrabrain` - Complex logic, architecture
+- `deep` - Autonomous research + execution
+- `artistry` - Creative writing, prose
+- `quick` - Simple fixes, typos
+- `writing` - Documentation, comments
+- `unspecified-low` - Low-cost fallback
+- `unspecified-high` - High-capability fallback
+
+Add custom categories:
+
+```jsonc
+{
+  "categories": {
+    "data-analysis": {
+      "model": "claude-opus-4-6",
+      "temperature": 0.3,
+      "description": "Statistical analysis and data processing",
+      "skills": ["data-science"],
+      "prompt_append": "Focus on numerical accuracy and statistical validity."
+    }
+  }
+}
+```
+
+## MCP Configuration
+
+See the [MCP Configuration API reference](/api/config/mcps) for complete options.
+
+### Built-in MCPs
+
+```jsonc
+{
+  "disabled_mcps": [],  // Empty = all enabled
+  
+  "mcp": {
+    "websearch": {
+      "provider": "exa",  // "exa" | "tavily"
+      "exa_api_key": "${EXA_API_KEY}",
+      "tavily_api_key": "${TAVILY_API_KEY}"
+    },
+    "context7": {
+      "enabled": true
+    },
+    "grep_app": {
+      "enabled": true
+    }
+  }
+}
+```
+
+## Complete Example
+
+Full project configuration:
+
+```jsonc project .opencode/oh-my-opencode.jsonc
+{
+  "$schema": "node_modules/oh-my-opencode/dist/oh-my-opencode.schema.json",
+  
+  // Primary orchestrator
+  "agents": {
+    "sisyphus": {
+      "mode": "primary",
+      "temperature": 0.7,
+      "system_prompt": "You are working on a production e-commerce platform."
+    },
+    "hephaestus": {
+      "mode": "subagent",
+      "model": "gpt-5.3-codex",
+      "max_tokens": 32000
+    },
+    "oracle": {
+      "mode": "subagent",
+      "model": "gpt-5.4",
+      "reasoning_effort": "high"
+    }
+  },
+  
+  // Domain-specific categories
+  "categories": {
+    "visual-engineering": {
+      "model": "claude-opus-4-6",
+      "skills": ["frontend-ui-ux"],
+      "prompt_append": "Follow our design system in docs/design-system.md"
+    },
+    "ultrabrain": {
+      "model": "gpt-5.4",
+      "reasoning_effort": "high"
+    }
+  },
+  
+  // Background execution
+  "background": {
+    "max_concurrent_per_model": 3,  // Limit for cost control
+    "toast_notifications": true
+  },
+  
+  // Tmux for interactive tasks
+  "tmux": {
+    "enabled": true,
+    "layout": "main-vertical",
+    "main_pane_size": 70
+  },
+  
+  // LSP for refactoring
+  "lsp": {
+    "enabled": true,
+    "auto_install_servers": true
+  },
+  
+  // Disable noisy features
+  "disabled_hooks": [
+    "think-mode",  // Don't need verbose thinking
+    "agent-usage-reminder"  // We know the agents
+  ],
+  
+  // Experimental features
+  "experimental": {
+    "ralph_loop": {
+      "enabled": true,
+      "max_iterations": 30  // Prevent runaway
+    },
+    "aggressive_truncation": true  // Save tokens
+  }
+}
+```
+
+## Validation
+
+Configuration is validated with Zod v4 schemas. Invalid configs produce detailed error messages:
+
+```bash
+oh-my-opencode doctor
+```
+
+**Common validation errors:**
+
+<Accordion title="Invalid agent mode">
+  ```
+  Error: agents.sisyphus.mode must be "primary" | "subagent" | "all"
+  ```
+  
+  Fix: Use one of the three valid modes.
+</Accordion>
+
+<Accordion title="Unknown hook name">
+  ```
+  Error: disabled_hooks[0]: "invalid-hook" is not a valid hook name
+  ```
+  
+  Fix: Check hook name spelling. See [Hooks API](/api/hooks/session-hooks) for valid names.
+</Accordion>
+
+<Accordion title="Invalid model">
+  ```
+  Warning: agents.sisyphus.model "gpt-7" is not recognized
+  ```
+  
+  This is a warning, not an error. The model will be tried at runtime.
+</Accordion>
+
+## Migration
+
+Old config keys are automatically migrated:
+
+- `sisyphus-agent` → `sisyphus`
+- `gpt-permission-continuation` → `gpt-permission-tail-continuation`
+- `claude-opus-4` → `claude-opus-4-6`
+
+Migration is logged to `/tmp/oh-my-opencode.log`.
+
+## Best Practices
+
+<CardGroup cols={2}>
+  <Card title="User vs Project" icon="folder-tree">
+    **User config**: API keys, personal preferences
+    
+    **Project config**: Project-specific agents, categories, prompts
+  </Card>
+  
+  <Card title="Version Control" icon="git">
+    Commit `.opencode/oh-my-opencode.jsonc`
+    
+    Add `.opencode/oh-my-opencode.local.jsonc` to `.gitignore` for secrets
+  </Card>
+  
+  <Card title="Cost Control" icon="dollar-sign">
+    Use `background.max_concurrent_per_model` to limit parallel execution
+    
+    Set cheap models for `quick` and `unspecified-low` categories
+  </Card>
+  
+  <Card title="Schema Validation" icon="check">
+    Add `$schema` field for IDE autocomplete:
+    
+    ```jsonc
+    { "$schema": "node_modules/oh-my-opencode/dist/oh-my-opencode.schema.json" }
+    ```
+  </Card>
+</CardGroup>
+
+## Next Steps
+
+<CardGroup cols={2}>
+  <Card title="Agent Configuration" icon="robot" href="/api/config/agents">
+    Detailed agent configuration options
+  </Card>
+  <Card title="Category Configuration" icon="grid" href="/api/config/categories">
+    Category system and custom categories
+  </Card>
+  <Card title="Custom Agents" icon="pen" href="/guides/custom-agents">
+    Create your own specialized agents
+  </Card>
+  <Card title="MCP Integration" icon="plug" href="/guides/mcp-integration">
+    Configure MCP servers
+  </Card>
+</CardGroup>

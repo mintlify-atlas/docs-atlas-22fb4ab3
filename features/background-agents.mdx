@@ -1,0 +1,400 @@
+---
+title: "Background Agents"
+description: "Parallel agent execution with 5 concurrent tasks per model/provider"
+---
+
+## Overview
+
+**Background agents** run asynchronously while the main agent continues working. No blocking. No waiting. Fire multiple specialists, continue with independent work, collect results when ready.
+
+<Info>
+Think of it as spawning a team of junior devs. You delegate research tasks, they run in the background, and you keep coding. When they finish, you get a notification and pull their results.
+</Info>
+
+## How It Works
+
+### Execution Model
+
+<Steps>
+
+### Background Agent Lifecycle
+
+1. **Launch:** Create background task with `run_in_background=true`
+2. **Queue:** Task enters FIFO queue per model/provider (max 5 concurrent)
+3. **Spawn:** When slot available, create new OpenCode session
+4. **Poll:** 3-second polling checks session status
+5. **Complete:** Idle event + 10s stability detection = task complete
+6. **Notify:** System message injected into parent session with results
+
+</Steps>
+
+Source: `src/features/background-agent/AGENTS.md`
+
+### Concurrency Limits
+
+By default, **5 concurrent tasks per model/provider key**.
+
+<CodeGroup>
+```typescript title="Concurrency Key Format"
+// Key: {providerID}/{modelID}
+"anthropic/claude-opus-4-6"
+"openai/gpt-5.3-codex"
+"google/gemini-3-flash"
+```
+
+```typescript title="ConcurrencyManager Implementation"
+// From src/features/background-agent/concurrency.ts:24-39
+getConcurrencyLimit(model: string): number {
+  const modelLimit = this.config?.modelConcurrency?.[model]
+  if (modelLimit !== undefined) {
+    return modelLimit === 0 ? Infinity : modelLimit
+  }
+  const provider = model.split('/')[0]
+  const providerLimit = this.config?.providerConcurrency?.[provider]
+  if (providerLimit !== undefined) {
+    return providerLimit === 0 ? Infinity : providerLimit
+  }
+  const defaultLimit = this.config?.defaultConcurrency
+  if (defaultLimit !== undefined) {
+    return defaultLimit === 0 ? Infinity : defaultLimit
+  }
+  return 5  // Default: 5 concurrent per model/provider
+}
+```
+</CodeGroup>
+
+Source: `src/features/background-agent/concurrency.ts:24-39`
+
+<Note>
+Concurrency slots are released immediately on task completion, error, or cancellation — no slot leaks.
+</Note>
+
+## Real Usage Examples
+
+### Parallel Research (Sisyphus Pattern)
+
+```typescript
+// From Sisyphus prompt — fire 2-5 agents in parallel
+task(
+  subagent_type="explore",
+  run_in_background=true,
+  load_skills=[],
+  description="Find auth implementations",
+  prompt=`[CONTEXT]: I'm implementing JWT auth for the REST API.
+[GOAL]: Understand existing auth patterns in this codebase.
+[DOWNSTREAM]: Use results to match middleware structure and token flow.
+[REQUEST]: Find auth middleware, login/signup handlers, token generation.
+Focus on src/ — skip tests. Return file paths with descriptions.`
+)
+
+task(
+  subagent_type="explore",
+  run_in_background=true,
+  load_skills=[],
+  description="Find error handling patterns",
+  prompt=`[CONTEXT]: Adding error handling to auth flow.
+[GOAL]: Follow existing error conventions exactly.
+[DOWNSTREAM]: Structure error responses and pick base class.
+[REQUEST]: Find custom Error subclasses, JSON response format, try/catch patterns.
+Skip tests. Return error class hierarchy.`
+)
+
+task(
+  subagent_type="librarian",
+  run_in_background=true,
+  load_skills=[],
+  description="Find JWT security docs",
+  prompt=`[CONTEXT]: Implementing JWT auth, need security best practices.
+[GOAL]: Choose token storage and set expiration policy.
+[DOWNSTREAM]: Decision on httpOnly cookies vs localStorage.
+[REQUEST]: OWASP auth guidelines, token lifetimes, refresh strategies, JWT vulnerabilities.
+Skip tutorials — production security guidance only.`
+)
+
+// Continue with non-overlapping work immediately
+// System sends notifications when each task completes
+```
+
+Source: `src/agents/sisyphus.ts:214-229`
+
+### Background Output Collection
+
+```typescript
+// Retrieve results from completed background task
+background_output(
+  task_id="bg_a1b2c3d4",
+  block=false,              // Don't wait if not ready
+  full_session=false,       // Just final output, not full history
+  include_thinking=true,    // Include reasoning blocks
+  message_limit=50          // Last 50 messages
+)
+```
+
+<Note>
+If `block=true` and task isn't complete, the tool waits up to `timeout` milliseconds before returning "not ready" error.
+</Note>
+
+## Task States
+
+```mermaid
+graph LR
+  A[pending] --> B[running]
+  B --> C[completed]
+  B --> D[error]
+  B --> E[cancelled]
+  B --> F[interrupt]
+  A --> E
+```
+
+| State | Meaning |
+|-------|----------|
+| `pending` | Queued, waiting for concurrency slot |
+| `running` | Session active, polling in progress |
+| `completed` | Finished successfully |
+| `error` | Session error occurred |
+| `cancelled` | Explicitly cancelled via `background_cancel` |
+| `interrupt` | Launch failed (agent not found, API error) |
+
+Source: `src/features/background-agent/types.ts`
+
+## Completion Detection
+
+Two signals must agree before marking a task complete:
+
+<Steps>
+
+### Completion Criteria
+
+1. **Session idle event** — OpenCode reports session became idle
+2. **Stability detection** — Message count unchanged for 10 seconds (3+ stable polls at 3s interval)
+3. **Output validation** — At least one assistant/tool message exists with actual content
+
+</Steps>
+
+This prevents premature completion on brief pauses or empty sessions.
+
+Source: `src/features/background-agent/manager.ts:1102-1156`
+
+## BackgroundManager Implementation
+
+### Core Methods
+
+<CodeGroup>
+```typescript title="Launch Task"
+// From manager.ts:245-331
+async launch(input: LaunchInput): Promise<BackgroundTask> {
+  // 1. Validate spawn limits (depth, descendant count)
+  const spawnReservation = await this.reserveSubagentSpawn(input.parentSessionID)
+  
+  // 2. Create task with status="pending"
+  const task: BackgroundTask = {
+    id: `bg_${crypto.randomUUID().slice(0, 8)}`,
+    status: "pending",
+    queuedAt: new Date(),
+    description: input.description,
+    agent: input.agent,
+    parentSessionID: input.parentSessionID,
+    model: input.model,
+    fallbackChain: input.fallbackChain,
+    // ...
+  }
+  
+  // 3. Add to queue for concurrency key
+  const key = this.getConcurrencyKeyFromInput(input)
+  const queue = this.queuesByKey.get(key) ?? []
+  queue.push({ task, input })
+  
+  // 4. Start processing (fire-and-forget)
+  this.processKey(key)
+  
+  return task
+}
+```
+
+```typescript title="Process Queue"
+// From manager.ts:333-372
+private async processKey(key: string): Promise<void> {
+  if (this.processingKeys.has(key)) return
+  this.processingKeys.add(key)
+  
+  try {
+    const queue = this.queuesByKey.get(key)
+    while (queue && queue.length > 0) {
+      const item = queue.shift()
+      if (!item) continue
+      
+      // Acquire concurrency slot (blocks if full)
+      await this.concurrencyManager.acquire(key)
+      
+      // Start task execution
+      await this.startTask(item)
+    }
+  } finally {
+    this.processingKeys.delete(key)
+  }
+}
+```
+
+```typescript title="Complete Task"
+// From manager.ts:1358-1403
+private async tryCompleteTask(task: BackgroundTask, source: string): Promise<boolean> {
+  // Guard: Check if already completed by another path
+  if (task.status !== "running") {
+    return false
+  }
+  
+  // Atomically mark as completed
+  task.status = "completed"
+  task.completedAt = new Date()
+  
+  // Release concurrency BEFORE async operations to prevent slot leaks
+  if (task.concurrencyKey) {
+    this.concurrencyManager.release(task.concurrencyKey)
+    task.concurrencyKey = undefined
+  }
+  
+  // Notify parent session
+  await this.enqueueNotificationForParent(
+    task.parentSessionID,
+    () => this.notifyParentSession(task)
+  )
+  
+  return true
+}
+```
+</CodeGroup>
+
+Source: `src/features/background-agent/manager.ts`
+
+## Notification Flow
+
+When all background tasks for a parent session complete:
+
+```typescript
+// Injected into parent session:
+<system-reminder>
+[ALL BACKGROUND TASKS COMPLETE]
+
+**Completed:**
+- `bg_a1b2c3d4`: Find auth implementations
+- `bg_e5f6g7h8`: Find error handling patterns
+- `bg_i9j0k1l2`: Find JWT security docs
+
+Use `background_output(task_id="<id>")` to retrieve each result.
+</system-reminder>
+```
+
+Source: `src/features/background-agent/manager.ts:1472-1479`
+
+## Progress Tracking
+
+<CodeGroup>
+```typescript title="Task Toast Notifications"
+// Visual feedback during execution
+{
+  id: "bg_a1b2c3d4",
+  description: "Find auth implementations",
+  agent: "explore",
+  status: "running",
+  progress: {
+    toolCalls: 12,
+    lastTool: "grep",
+    lastUpdate: "2026-03-13T10:42:31Z"
+  }
+}
+```
+
+```typescript title="Task History"
+// Full history per parent session
+taskHistory.record(parentSessionID, {
+  id: "bg_a1b2c3d4",
+  sessionID: "ses_12345",
+  agent: "explore",
+  description: "Find auth implementations",
+  status: "completed",
+  category: "deep",
+  startedAt: "2026-03-13T10:42:15Z",
+  completedAt: "2026-03-13T10:42:31Z"
+})
+```
+</CodeGroup>
+
+Source: `src/features/background-agent/task-history.ts`
+
+## Configuration
+
+```json title="~/.config/opencode/oh-my-opencode.jsonc"
+{
+  "background_task": {
+    "defaultConcurrency": 5,           // Default: 5 per model/provider
+    "providerConcurrency": {
+      "anthropic": 3,                   // Override for provider
+      "openai": 10
+    },
+    "modelConcurrency": {
+      "anthropic/claude-opus-4-6": 2,  // Override for specific model
+      "google/gemini-3-flash": 0       // 0 = unlimited
+    },
+    "maxSubagentDepth": 3,             // Max nesting: parent → child → grandchild
+    "maxRootSessionSpawnBudget": 50    // Max descendants per root session
+  }
+}
+```
+
+<Note>
+**Spawn Limits:** Prevent runaway agent spawning. `maxSubagentDepth=3` means a background agent can spawn its own background agent, but no deeper. `maxRootSessionSpawnBudget=50` caps total descendants from any root session.
+</Note>
+
+## Performance Impact
+
+From real usage reports:
+
+<Tabs>
+  <Tab title="Before (Sequential)">
+    **Research Phase:** 8-12 minutes
+    - Read 15 files manually
+    - Search docs sequentially
+    - Ask follow-up questions one at a time
+    
+    **Total Time:** 25-30 minutes for feature implementation
+  </Tab>
+  <Tab title="After (Parallel)">
+    **Research Phase:** 2-3 minutes
+    - Fire 5 agents in parallel (explore + librarian)
+    - Continue with independent setup work
+    - Collect results when ready
+    
+    **Total Time:** 8-12 minutes for same feature
+    
+    **Speedup:** 60-70% faster end-to-end
+  </Tab>
+</Tabs>
+
+## Anti-Duplication Guards
+
+From Sisyphus prompt:
+
+```typescript
+// Prevent duplicate background work
+/**
+ * CRITICAL: Before launching ANY background agent, check:
+ * 1. Is another agent already doing this exact search?
+ * 2. Did I JUST fire an agent for this 2 turns ago?
+ * 3. Will the results from existing agents answer my question?
+ * 
+ * DO NOT fire duplicate agents. Wastes tokens and concurrency slots.
+ */
+```
+
+Source: `src/agents/sisyphus.ts` (buildAntiDuplicationSection)
+
+## Next Steps
+
+<CardGroup cols={2}>
+  <Card title="Discipline Agents" icon="users" href="/features/discipline-agents">
+    Learn about Sisyphus, Hephaestus, and Prometheus
+  </Card>
+  <Card title="Ralph Loop" icon="repeat" href="/features/ralph-loop">
+    Self-referential execution with background agents
+  </Card>
+</CardGroup>

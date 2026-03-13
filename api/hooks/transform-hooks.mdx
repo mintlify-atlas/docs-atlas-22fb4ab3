@@ -1,0 +1,463 @@
+---
+title: "Transform Hooks"
+description: "Message transformation hooks that modify prompts and context before model execution"
+---
+
+## Overview
+
+Transform hooks intercept and modify messages before they're sent to the model. They handle keyword detection, context injection, Claude Code compatibility, and thinking block validation. These 4 hooks operate on the `experimental.chat.messages.transform` event.
+
+## Hook Event
+
+All transform hooks respond to:
+- `experimental.chat.messages.transform` - Before messages are sent to the model
+
+## Hook Signatures
+
+Transform hooks receive and modify message arrays:
+
+```typescript
+type TransformHook = (
+  messages: Array<{
+    role: "user" | "assistant" | "system"
+    content: Array<{
+      type: "text" | "image" | "tool_use" | "tool_result"
+      text?: string
+      [key: string]: unknown
+    }>
+  }>,
+  context: {
+    sessionID: string
+    model?: { providerID: string; modelID: string }
+    [key: string]: unknown
+  }
+) => Promise<void> | void
+```
+
+## Keyword Detection & Mode Injection
+
+### keywordDetector
+
+Detects mode keywords in user messages and injects mode-specific system prompts.
+
+**Events:** `experimental.chat.messages.transform`, `chat.message`
+
+**Hook signature:**
+```typescript
+createKeywordDetectorHook(
+  ctx: PluginContext,
+  contextCollector: ContextCollector
+): {
+  "chat.message": (input, output) => Promise<void>
+  "experimental.chat.messages.transform": (messages, context) => void
+}
+```
+
+**Detected keywords:**
+
+<Tabs>
+  <Tab title="ultrawork">
+    **Pattern:** `/\b(ultrawork|ulw)\b/i`
+
+    **Triggers:** Full orchestration mode
+
+    **Injected prompt:**
+    ```
+    <ULTRAWORK_MODE>
+    You are now in ULTRAWORK mode. This means:
+    - Break tasks into parallel subtasks when possible
+    - Use DelegateTask to spawn concurrent agents
+    - Explore deeply before executing
+    - Be relentless in completing all work
+    - Leave no task incomplete
+    </ULTRAWORK_MODE>
+    ```
+
+    **Agent filtering:** Not injected for Prometheus/planning agents
+  </Tab>
+
+  <Tab title="search">
+    **Pattern:** Custom detection via `SEARCH_PATTERN`
+
+    **Triggers:** Web/doc search focus mode
+
+    **Injected prompt:**
+    ```
+    <SEARCH_MODE>
+    Focus on finding information:
+    - Use websearch tools proactively
+    - Cite sources with URLs
+    - Verify facts across multiple sources
+    - Summarize findings clearly
+    </SEARCH_MODE>
+    ```
+  </Tab>
+
+  <Tab title="analyze">
+    **Pattern:** Custom detection via `ANALYZE_PATTERN`
+
+    **Triggers:** Deep analysis mode
+
+    **Injected prompt:**
+    ```
+    <ANALYZE_MODE>
+    Deep analysis requested:
+    - Break down complex problems systematically
+    - Show your reasoning steps
+    - Consider edge cases and alternatives
+    - Provide comprehensive explanations
+    </ANALYZE_MODE>
+    ```
+  </Tab>
+</Tabs>
+
+**Detection logic:**
+```typescript
+// Extract text from user message parts
+const promptText = extractPromptText(output.parts)
+
+// Skip system directives
+if (isSystemDirective(promptText)) return
+
+// Strip existing system reminders
+const cleanText = removeSystemReminders(promptText)
+
+// Detect keywords
+const keywords = detectKeywordsWithType(cleanText, agentName, modelID)
+
+// Filter by agent type
+if (isPlannerAgent(agentName)) {
+  keywords = keywords.filter(k => k.type !== "ultrawork")
+}
+
+// Inject mode messages
+for (const keyword of keywords) {
+  contextCollector.addContext(sessionID, {
+    type: keyword.type,
+    content: keyword.message
+  })
+}
+```
+
+**Configuration:**
+```jsonc
+// Disable keyword detection
+"disabled_hooks": ["keyword-detector"]
+
+// Disable via Claude Code hooks config
+"claude_code": {
+  "hooks": false  // Disables keyword detector integration
+}
+```
+
+---
+
+## Context Injection
+
+### contextInjectorMessagesTransform
+
+Injects collected context (AGENTS.md, README.md, mode prompts) into message history.
+
+**Events:** `experimental.chat.messages.transform`
+
+**Hook signature:**
+```typescript
+createContextInjectorMessagesTransformHook(
+  contextCollector: ContextCollector
+): (messages: Message[], context: Context) => void
+```
+
+**Context sources:**
+1. Mode keywords (ultrawork, search, analyze)
+2. Directory AGENTS.md files
+3. Directory README.md files
+4. Skill-specific rules
+5. Custom context from other hooks
+
+**Injection strategy:**
+```typescript
+// Get collected context for this session
+const collectedContext = contextCollector.getContext(sessionID)
+
+// Find or create system message
+let systemMessage = messages.find(m => m.role === "system")
+if (!systemMessage) {
+  systemMessage = { role: "system", content: [] }
+  messages.unshift(systemMessage)  // Prepend system message
+}
+
+// Inject each context item
+for (const contextItem of collectedContext) {
+  systemMessage.content.push({
+    type: "text",
+    text: contextItem.content
+  })
+}
+
+// Clear context after injection (single-use)
+contextCollector.clearContext(sessionID)
+```
+
+**Context collector API:**
+```typescript
+interface ContextCollector {
+  addContext(sessionID: string, context: {
+    type: string
+    content: string
+    priority?: number
+  }): void
+  getContext(sessionID: string): ContextItem[]
+  clearContext(sessionID: string): void
+}
+```
+
+**Deduplication:** Context is cleared after injection to prevent re-injection in subsequent turns.
+
+**Always enabled:** This hook cannot be disabled as it's the final stage of context composition.
+
+---
+
+## Compatibility Layer
+
+### claudeCodeHooks
+
+Provides Claude Code settings.json compatibility layer for legacy hooks.
+
+**Events:** `experimental.chat.messages.transform`, `chat.message`
+
+**Hook signature:**
+```typescript
+createClaudeCodeHooksHook(
+  ctx: PluginContext,
+  options: {
+    disabledHooks?: boolean | true
+    keywordDetectorDisabled?: boolean
+  },
+  contextCollector: ContextCollector
+): {
+  "chat.message": (input, output) => Promise<void>
+  "experimental.chat.messages.transform": (messages, context) => void
+}
+```
+
+**Purpose:**
+- Reads Claude Code's settings.json for custom rules
+- Integrates with Claude Code's hook system
+- Provides transcript file access for hooks
+- Manages session state for Claude Code extensions
+
+**Configuration:**
+```jsonc
+"claude_code": {
+  "hooks": true,  // Enable Claude Code hook compatibility
+  "settings_path": "~/.config/claude/settings.json"
+}
+```
+
+**Behavior when disabled:**
+```jsonc
+"claude_code": {
+  "hooks": false  // Disables settings.json reading and keyword detector
+}
+```
+
+**Integration with keyword detector:**
+```typescript
+if (!options.keywordDetectorDisabled) {
+  // Coordinate with keywordDetector hook
+  const keywords = keywordDetector.getDetectedKeywords(sessionID)
+  // Apply Claude Code-specific transformations
+}
+```
+
+---
+
+## Validation
+
+### thinkingBlockValidator
+
+Validates thinking block structure and ensures proper XML formatting.
+
+**Events:** `experimental.chat.messages.transform`
+
+**Hook signature:**
+```typescript
+createThinkingBlockValidatorHook(): (
+  messages: Message[],
+  context: Context
+) => void
+```
+
+**Validation rules:**
+```typescript
+// 1. Thinking blocks must be properly closed
+❌ <thinking>Incomplete block
+✅ <thinking>Complete block</thinking>
+
+// 2. Thinking blocks must be at message start
+❌ Some text <thinking>...</thinking>
+✅ <thinking>...</thinking>Some text
+
+// 3. No nested thinking blocks
+❌ <thinking>Outer<thinking>Inner</thinking></thinking>
+✅ <thinking>Single level only</thinking>
+
+// 4. Must contain actual content
+❌ <thinking></thinking>
+✅ <thinking>Reasoning here</thinking>
+```
+
+**Validation logic:**
+```typescript
+for (const message of messages) {
+  if (message.role !== "assistant") continue
+
+  for (const part of message.content) {
+    if (part.type !== "text" || !part.text) continue
+
+    const thinkingBlocks = extractThinkingBlocks(part.text)
+
+    for (const block of thinkingBlocks) {
+      // Check for unclosed blocks
+      if (!block.closed) {
+        throw new Error("Unclosed thinking block detected")
+      }
+
+      // Check for empty blocks
+      if (block.content.trim().length === 0) {
+        throw new Error("Empty thinking block detected")
+      }
+
+      // Check position
+      if (block.startIndex > 0 && part.text[block.startIndex - 1] !== '\n') {
+        throw new Error("Thinking block must be at message start")
+      }
+    }
+  }
+}
+```
+
+**Error handling:**
+- Throws validation errors to session.error event
+- Session recovery hook can fix malformed blocks
+- Prevents sending invalid messages to model
+
+**Configuration:**
+```jsonc
+"disabled_hooks": ["thinking-block-validator"]  // Disable validation
+```
+
+---
+
+## Hook Composition
+
+Transform hooks are created via `createTransformHooks()` in `src/plugin/hooks/create-transform-hooks.ts`:
+
+```typescript
+export function createTransformHooks(args: {
+  ctx: PluginContext
+  pluginConfig: OhMyOpenCodeConfig
+  isHookEnabled: (hookName: string) => boolean
+  safeHookEnabled?: boolean
+}): TransformHooks
+```
+
+**Execution order:**
+1. `claudeCodeHooks` - Reads settings.json, prepares context
+2. `keywordDetector` - Detects mode keywords, adds to context collector
+3. `contextInjectorMessagesTransform` - Injects all collected context
+4. `thinkingBlockValidator` - Validates message structure
+
+**Context flow:**
+```
+keywordDetector → contextCollector.addContext()
+                          ↓
+                    Accumulated context
+                          ↓
+contextInjectorMessagesTransform → contextCollector.getContext()
+                                         ↓
+                                  Inject into messages
+                                         ↓
+                              contextCollector.clearContext()
+```
+
+---
+
+## Safe Hook Wrapping
+
+All transform hooks (except contextInjectorMessagesTransform) are wrapped with error isolation:
+
+```typescript
+const safeHook = <T>(hookName: HookName, factory: () => T): T | null =>
+  safeCreateHook(hookName, factory, { enabled: safeHookEnabled })
+
+const keywordDetector = isHookEnabled("keyword-detector")
+  ? safeHook("keyword-detector", () => createKeywordDetectorHook(ctx, contextCollector))
+  : null
+```
+
+**Error isolation benefits:**
+- Hook failures don't crash the session
+- Errors logged to `/tmp/oh-my-opencode.log`
+- Other hooks continue executing
+
+---
+
+## Disabling Hooks
+
+```jsonc
+"disabled_hooks": [
+  "keyword-detector",
+  "claude-code-hooks",
+  "thinking-block-validator"
+]
+
+// Alternative: Disable Claude Code integration
+"claude_code": {
+  "hooks": false  // Disables claudeCodeHooks and keyword detector
+}
+```
+
+**Note:** `contextInjectorMessagesTransform` cannot be disabled as it's the final context injection stage required for all context-adding hooks.
+
+---
+
+## Advanced: Custom Context Injection
+
+Other hooks can use the context collector to inject custom content:
+
+```typescript
+import { contextCollector } from "./features/context-injector"
+
+// From any hook
+contextCollector.addContext(sessionID, {
+  type: "custom-rule",
+  content: "<SYSTEM_DIRECTIVE>Custom instructions here</SYSTEM_DIRECTIVE>",
+  priority: 100  // Higher priority injected first
+})
+
+// Context will be injected by contextInjectorMessagesTransform
+```
+
+**Priority ordering:**
+- Priority 1000+: Critical system directives
+- Priority 500-999: Mode keywords (ultrawork, search)
+- Priority 100-499: Directory rules (AGENTS.md, README.md)
+- Priority 1-99: Custom/skill context
+- Priority 0: Default context
+
+---
+
+## See Also
+
+<CardGroup cols={3}>
+  <Card title="Session Hooks" icon="circle-play" href="/api/hooks/session-hooks">
+    Session lifecycle management
+  </Card>
+  <Card title="Tool Guard Hooks" icon="shield" href="/api/hooks/tool-guard-hooks">
+    Pre/post tool execution hooks
+  </Card>
+  <Card title="Continuation Hooks" icon="repeat" href="/api/hooks/continuation-hooks">
+    Loop and boulder mechanisms
+  </Card>
+</CardGroup>

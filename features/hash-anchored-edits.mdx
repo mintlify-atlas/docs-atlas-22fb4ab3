@@ -1,0 +1,393 @@
+---
+title: "Hash-Anchored Edits"
+description: "LINE#ID content hash validation prevents stale-line errors"
+---
+
+## The Harness Problem
+
+Most agent failures aren't the model. **It's the edit tool.**
+
+<Info>
+**The Problem:** Traditional edit tools rely on the model reproducing content it already saw. When it can't — and it often can't — the edit fails. Whitespace, indentation, copy-paste errors cause corruption.
+</Info>
+
+From [Can Bölük's "The Harness Problem"](https://blog.can.ac/2026/02/12/the-harness-problem/):
+
+> *"None of these tools give the model a stable, verifiable identifier for the lines it wants to change... They all rely on the model reproducing content it already saw. When it can't - and it often can't - the user blames the model."*
+
+## The Solution: Hash-Anchored Edits
+
+Inspired by [oh-my-pi](https://github.com/can1357/oh-my-pi), Oh My OpenAgent implements **Hashline** — every line the agent reads comes back tagged with a content hash:
+
+```typescript
+// Read output with LINE#ID tags:
+11#VK| function hello() {
+22#XJ|   return "world";
+33#MB| }
+
+// Agent edits by referencing tags:
+{
+  op: "replace",
+  pos: "22#XJ",
+  lines: "  return `Hello, ${name}!`;"
+}
+
+// If file changed since last read:
+// Hash won't match → edit rejected BEFORE corruption
+```
+
+<Note>
+The hash validates **content**, not line numbers. Line numbers can shift (insertions above), but content hashes remain stable.
+</Note>
+
+## How It Works
+
+### Hash Computation
+
+<CodeGroup>
+```typescript title="Line Hash Algorithm"
+// From src/tools/hashline-edit/hash-computation.ts:6-12
+export function computeLineHash(lineNumber: number, content: string): string {
+  const stripped = content.replace(/\r/g, "").trimEnd()
+  const seed = RE_SIGNIFICANT.test(stripped) ? 0 : lineNumber
+  const hash = Bun.hash.xxHash32(stripped, seed)
+  const index = hash % 256
+  return HASHLINE_DICT[index]  // 2-char ID from "ZPMQVRWSNKTXJBYH"
+}
+```
+
+```typescript title="Format for Agent"
+// From src/tools/hashline-edit/hash-computation.ts:15-17
+export function formatHashLine(lineNumber: number, content: string): string {
+  const hash = computeLineHash(lineNumber, content)
+  return `${lineNumber}#${hash}|${content}`
+}
+
+// Example output:
+// 42#VK| function authenticate(user) {
+```
+</CodeGroup>
+
+Source: `src/tools/hashline-edit/hash-computation.ts`
+
+### Hash Validation
+
+Before applying any edit, the system:
+
+<Steps>
+
+### Edit Validation Flow
+
+1. **Parse LINE#ID reference** from edit operation (e.g., `42#VK`)
+2. **Read current file content** at line 42
+3. **Recompute hash** of current line 42 content
+4. **Compare hashes:** Does recomputed hash match `VK`?
+5. If **match:** Apply edit
+6. If **mismatch:** Reject edit, show diff of current state
+
+</Steps>
+
+Source: `src/tools/hashline-edit/validation.ts`
+
+<Note>
+This prevents corruption even if:
+- Lines were inserted/deleted since last read
+- Content changed by another process
+- Agent's memory of file content is stale
+</Note>
+
+## Real Impact: Success Rate Improvements
+
+**Grok Code Fast 1** (notoriously unreliable with traditional edit tools):
+
+<Tabs>
+  <Tab title="Before Hashline">
+    **Edit Success Rate:** 6.7%
+    
+    - Frequent whitespace reproduction errors
+    - Copy-paste failures on multi-line edits
+    - Stale-line errors from context drift
+    
+    **Usable?** No. Required manual fixes on 93% of edits.
+  </Tab>
+  <Tab title="After Hashline">
+    **Edit Success Rate:** 68.3%
+    
+    - Hash validation catches stale references before corruption
+    - No whitespace reproduction needed
+    - Agent gets clear error + diff when file changed
+    
+    **Usable?** Yes. 10x improvement from tool change alone.
+    
+    **Speedup:** ~10x improvement
+  </Tab>
+</Tabs>
+
+Source: `README.md:224`
+
+<Info>
+The success rate improvement came **entirely from changing the edit tool**. Same model, same prompts, same code. Just stable identifiers.
+</Info>
+
+## Edit Operations
+
+Hashline uses exactly **3 operations**:
+
+<CodeGroup>
+```typescript title="Replace"
+// Replace single line or range
+{
+  op: "replace",
+  pos: "42#VK",              // Start line reference
+  end: "44#XJ",              // Optional: end line reference (range)
+  lines: "new content"       // Replacement text
+}
+
+// Delete: use null or empty array for lines
+{
+  op: "replace",
+  pos: "42#VK",
+  lines: null                // Delete line 42
+}
+```
+
+```typescript title="Append"
+// Insert AFTER anchor line (or EOF if no anchor)
+{
+  op: "append",
+  pos: "42#VK",              // Optional: anchor line
+  lines: "new content"       // Content to insert
+}
+
+// Append to end of file:
+{
+  op: "append",
+  lines: "footer content"
+}
+```
+
+```typescript title="Prepend"
+// Insert BEFORE anchor line (or BOF if no anchor)
+{
+  op: "prepend",
+  pos: "42#VK",              // Optional: anchor line
+  lines: "new content"       // Content to insert
+}
+
+// Prepend to start of file:
+{
+  op: "prepend",
+  lines: "header content"
+}
+```
+</CodeGroup>
+
+Source: `src/tools/hashline-edit/types.ts`
+
+## Execution Pipeline
+
+Every edit goes through 7 stages:
+
+```mermaid
+graph LR
+  A[Parse] --> B[Normalize]
+  B --> C[Validate Hashes]
+  C --> D[Sort Bottom-Up]
+  D --> E[Deduplicate]
+  E --> F[Apply Operations]
+  F --> G[Generate Diff]
+```
+
+<Steps>
+
+### Edit Pipeline Stages
+
+1. **Parse:** Convert raw JSON to typed `HashlineEdit[]`
+2. **Normalize:** Validate operation schemas, expand shorthands
+3. **Validate:** Check LINE#ID hashes against current file
+4. **Sort:** Bottom-up ordering (by line number, descending)
+5. **Deduplicate:** Remove overlapping/identical operations
+6. **Apply:** Execute each op using line array mutations
+7. **Diff:** Generate unified diff for verification
+
+</Steps>
+
+Source: `src/tools/hashline-edit/hashline-edit-executor.ts`
+
+<Note>
+**Why bottom-up?** Edits at higher line numbers don't affect lower line numbers. This preserves all LINE#ID references during multi-edit application.
+</Note>
+
+## Autocorrect Behaviors
+
+Hashline includes several **auto-fix behaviors** to handle common agent mistakes:
+
+| Issue | Auto-Fix |
+|-------|----------|
+| Merged lines | Auto-expanded back to original line count |
+| Missing indentation | Restored from original lines |
+| BOM/CRLF endings | Preserved from original file |
+| `>>>` diff markers in replacement text | Auto-stripped |
+| Trailing whitespace differences | Normalized before hash comparison |
+
+Source: `src/tools/hashline-edit/autocorrect-replacement-lines.ts`
+
+## Error Handling
+
+When a hash mismatch occurs:
+
+```typescript
+// Example error output:
+Error: Hash mismatch at line 42
+
+Expected (from agent's reference):
+42#VK| function authenticate(user) {
+
+Actual (current file state):
+42#MP| async function authenticate(user, options) {
+                                           ^^^^^^^^
+Content has changed since last read. Re-read the file to get current LINE#ID tags.
+
+--- a/src/auth.ts
++++ b/src/auth.ts
+@@ -42,1 +42,1 @@
+-function authenticate(user) {
++async function authenticate(user, options) {
+```
+
+The agent sees:
+- What it expected (with hash)
+- What actually exists (with current hash)
+- Unified diff of the change
+- Clear instruction to re-read
+
+Source: `src/tools/hashline-edit/hashline-edit-diff.ts`
+
+## Integration with Read Tool
+
+The `Read` tool automatically enhances output with LINE#ID tags when hashline is enabled:
+
+<CodeGroup>
+```typescript title="Standard Read Output"
+// Before hashline enhancement:
+function hello() {
+  return "world";
+}
+```
+
+```typescript title="Hashline-Enhanced Read Output"
+// After hashline-read-enhancer hook:
+1#ZP| function hello() {
+2#MQ|   return "world";
+3#VR| }
+
+// Agent can now reference line 2 as "2#MQ" in edits
+```
+</CodeGroup>
+
+Source: `src/hooks/hashline-read-enhancer/` and `src/tools/hashline-edit/AGENTS.md`
+
+## When Hash Validation Fails
+
+Common scenarios where hashes won't match:
+
+<Tabs>
+  <Tab title="File Changed Externally">
+    **Cause:** Another process (IDE, git, build tool) modified the file
+    
+    **Solution:** Re-read the file to get current LINE#ID tags
+    
+    **Agent sees:**
+    ```
+    Hash mismatch — content changed since last read.
+    Re-read src/auth.ts to get current state.
+    ```
+  </Tab>
+  <Tab title="Concurrent Edits">
+    **Cause:** Agent made earlier edit, but is referencing old LINE#ID from before that edit
+    
+    **Solution:** System auto-injects fresh LINE#ID tags after each successful edit
+    
+    **Prevention:** Each edit's diff output includes new LINE#ID tags for modified lines
+  </Tab>
+  <Tab title="Whitespace Normalization">
+    **Cause:** Agent added trailing spaces or CRLF that normalized away
+    
+    **Solution:** Hashline normalizes before comparison (trailing whitespace ignored)
+    
+    **Prevention:** Hash algorithm strips `\r` and trailing whitespace before hashing
+  </Tab>
+</Tabs>
+
+## Comparison to Traditional Edit Tools
+
+<CardGroup cols={2}>
+  <Card title="Traditional Edit (search-replace)" icon="times" color="#ef4444">
+    **Requires:**
+    - Exact content reproduction
+    - Perfect whitespace matching
+    - No file changes between read and edit
+    
+    **Failure modes:**
+    - Whitespace mismatch → edit rejected
+    - Copy-paste error → silent corruption
+    - Multiple matches → wrong line edited
+    - File changed → stale edit applied to wrong content
+    
+    **Success rate (Grok):** 6.7%
+  </Card>
+  <Card title="Hash-Anchored Edit" icon="check" color="#10b981">
+    **Requires:**
+    - LINE#ID reference (no content reproduction)
+    - Hash matches current content
+    
+    **Failure modes:**
+    - Hash mismatch → edit rejected with clear error
+    - Line moved → agent re-reads to get new LINE#ID
+    
+    **Success rate (Grok):** 68.3%
+    
+    **Improvement:** 10x better
+  </Card>
+</CardGroup>
+
+## Configuration
+
+```json title="~/.config/opencode/oh-my-opencode.jsonc"
+{
+  "hashline": {
+    "enabled": true,              // Enable hash-anchored edits
+    "maxChunkLines": 200,         // Lines per chunk in streaming
+    "maxChunkBytes": 65536        // Bytes per chunk (64KB)
+  },
+  "disabled_tools": [
+    // Optionally disable standard edit tool:
+    // "edit"
+  ]
+}
+```
+
+<Note>
+When hashline is enabled, the `hashline_edit` tool replaces the standard `edit` tool. The system automatically enhances `Read` output with LINE#ID tags.
+</Note>
+
+## Why "Inspired by oh-my-pi"?
+
+This feature is a direct port of Can Bölük's [oh-my-pi](https://github.com/can1357/oh-my-pi) hashline edit system.
+
+His [blog post](https://blog.can.ac/2026/02/12/the-harness-problem/) articulated the harness problem better than anyone:
+
+> **The harness is the bottleneck, not the model.**
+
+Oh My OpenAgent implements his solution with full credit. No ego. Just results.
+
+## Next Steps
+
+<CardGroup cols={2}>
+  <Card title="LSP & AST Tools" icon="code" href="/features/lsp-ast-tools">
+    IDE-precision refactoring for agents
+  </Card>
+  <Card title="Configuration" icon="gear" href="/reference/configuration">
+    Configure hashline chunk sizes and streaming
+  </Card>
+</CardGroup>

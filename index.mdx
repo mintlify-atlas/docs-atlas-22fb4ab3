@@ -1,97 +1,106 @@
 ---
-title: "Introduction"
-description: "Welcome to the new home for your documentation"
+title: "Oh My OpenAgent"
+description: "Batteries-included OpenCode plugin framework with multi-agent orchestration, 46 lifecycle hooks, and enterprise-grade AI tooling"
 ---
 
-## Setting up
+<div className="bg-gradient-to-r from-[#04bfde] to-[#0e1517] rounded-lg p-8 mb-8">
+  <h1 className="text-4xl font-bold text-white mb-4">Oh My OpenAgent</h1>
+  <p className="text-xl text-gray-100 mb-6">
+    The most powerful OpenCode plugin framework. Multi-agent orchestration, hash-anchored edits, and world-class developer tools.
+  </p>
+  <div className="flex gap-4">
+    <a href="/quickstart" className="inline-block bg-white text-black px-6 py-3 rounded-md font-semibold hover:bg-gray-100 transition-colors">
+      Get Started
+    </a>
+    <a href="https://github.com/code-yeongyu/oh-my-openagent" className="inline-block bg-transparent border-2 border-white text-white px-6 py-3 rounded-md font-semibold hover:bg-white hover:text-black transition-colors">
+      View on GitHub
+    </a>
+  </div>
+</div>
 
-Get your documentation site up and running in minutes.
+## Why Oh My OpenAgent?
 
-<Card
-  title="Start here"
-  icon="rocket"
-  href="/quickstart"
-  horizontal
->
-  Follow our three step quickstart guide.
-</Card>
+You're juggling Claude Code, Codex, and random OSS models. Configuring workflows. Debugging agents. We did the work. Tested everything. Kept what actually shipped.
 
-## Make it yours
+Install OmO. Type `ultrawork`. Done.
 
-Design a docs site that looks great and empowers your users.
-
-<Columns cols={2}>
-  <Card
-    title="Edit locally"
-    icon="pen-to-square"
-    href="/development"
-  >
-    Edit your docs locally and preview them in real time.
+<CardGroup cols={2}>
+  <Card title="Multi-Agent Orchestration" icon="users" href="/concepts/orchestration">
+    11 specialized agents working in parallel like a real dev team
   </Card>
-  <Card
-    title="Customize your site"
-    icon="palette"
-    href="/essentials/settings"
-  >
-    Customize the design and colors of your site to match your brand.
+  <Card title="Hash-Anchored Edits" icon="lock" href="/features/hash-anchored-edits">
+    Content-validated edits with zero stale-line errors
   </Card>
-    <Card
-    title="Set up navigation"
-    icon="map"
-    href="/essentials/navigation"
-  >
-    Organize your docs to help users find what they need and succeed with your product.
+  <Card title="46 Lifecycle Hooks" icon="webhook" href="/concepts/hooks">
+    Session, tool guards, transforms, and continuations
   </Card>
-  <Card
-    title="API documentation"
-    icon="terminal"
-    href="/api-reference/introduction"
-  >
-    Auto-generate API documentation from OpenAPI specifications.
+  <Card title="Enterprise Tools" icon="toolbox" href="/concepts/tools">
+    LSP, AST-Grep, Tmux, background agents, and more
   </Card>
-</Columns>
+</CardGroup>
 
-## Create beautiful pages
+## Quick Start
 
-Everything you need to create world-class documentation.
+<Steps>
+  <Step title="Install the plugin">
+    Copy this prompt to your LLM agent:
+    ```
+    Install and configure oh-my-opencode by following the instructions here:
+    https://raw.githubusercontent.com/code-yeongyu/oh-my-openagent/refs/heads/dev/docs/guide/installation.md
+    ```
+  </Step>
+  <Step title="Run ultrawork mode">
+    Type `ultrawork` or `ulw` in your OpenCode session. Everything activates. Agents run in parallel. Work gets done.
+  </Step>
+  <Step title="Watch it work">
+    Sisyphus orchestrates specialists. Background agents execute in parallel. Todo enforcer keeps tasks on track. No stops until completion.
+  </Step>
+</Steps>
 
-<Columns cols={2}>
-  <Card
-    title="Write with MDX"
-    icon="pen-fancy"
-    href="/essentials/markdown"
-  >
-    Use MDX to style your docs pages.
-  </Card>
-  <Card
-    title="Code samples"
-    icon="code"
-    href="/essentials/code"
-  >
-    Add sample code to demonstrate how to use your product.
-  </Card>
-  <Card
-    title="Images"
-    icon="image"
-    href="/essentials/images"
-  >
-    Display images and other media.
-  </Card>
-  <Card
-    title="Reusable snippets"
-    icon="recycle"
-    href="/essentials/reusable-snippets"
-  >
-    Write once and reuse across your docs.
-  </Card>
-</Columns>
+## Key Features
 
-## Need inspiration?
+<CardGroup cols={3}>
+  <Card title="Discipline Agents" icon="robot" href="/features/discipline-agents">
+    Sisyphus, Hephaestus, Prometheus, Oracle, and Librarian
+  </Card>
+  <Card title="Background Execution" icon="layer-group" href="/features/background-agents">
+    5+ specialists running in parallel
+  </Card>
+  <Card title="Ralph Loop" icon="arrows-rotate" href="/features/ralph-loop">
+    Self-referential execution until 100% done
+  </Card>
+  <Card title="LSP + AST Tools" icon="code" href="/features/lsp-ast-tools">
+    Workspace rename, diagnostics, AST-aware rewrites
+  </Card>
+  <Card title="Tmux Integration" icon="terminal" href="/features/tmux-integration">
+    Full interactive terminal with REPLs and debuggers
+  </Card>
+  <Card title="Built-in MCPs" icon="plug" href="/guides/mcp-integration">
+    Web search, official docs, GitHub search
+  </Card>
+</CardGroup>
 
-<Card
-  title="See complete examples"
-  icon="stars"
-  href="https://mintlify.com/customers"
->
-  Browse our showcase of exceptional documentation sites.
-</Card>
+## Trusted By Professionals
+
+Oh My OpenAgent is used by teams at Google, Microsoft, Indent, and ELESTYLE to build production software faster.
+
+<Note>
+**"It made me cancel my Cursor subscription. Unbelievable things are happening in the open source community."** - Arthur Guiot
+</Note>
+
+## Get Started
+
+<CardGroup cols={2}>
+  <Card title="Quick Start" icon="rocket" href="/quickstart">
+    Get up and running in 5 minutes
+  </Card>
+  <Card title="Installation Guide" icon="download" href="/installation">
+    Complete installation instructions
+  </Card>
+  <Card title="Core Concepts" icon="book" href="/concepts/architecture">
+    Learn the architecture and design
+  </Card>
+  <Card title="API Reference" icon="code" href="/api/agents/sisyphus">
+    Explore the agent and hook APIs
+  </Card>
+</CardGroup>

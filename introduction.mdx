@@ -1,0 +1,180 @@
+---
+title: "Introduction to Oh My OpenAgent"
+description: "Break free from single-model limitations with multi-model agent orchestration"
+---
+
+## What Is Oh My OpenAgent?
+
+Oh My OpenAgent (OmO) is a multi-model agent orchestration harness for OpenCode that transforms a single AI agent into a coordinated development team. It's an OpenCode plugin that brings specialized agents, 46 lifecycle hooks, hash-anchored edits, and battle-tested tools to your coding workflow.
+
+**Not locked to Claude. Not locked to OpenAI. Not locked to anyone.**
+
+Just better results, cheaper models, and real orchestration.
+
+<CardGroup cols={2}>
+  <Card title="Quick Start" icon="rocket" href="/get-started/quickstart">
+    Get up and running in under 5 minutes
+  </Card>
+  <Card title="Installation" icon="download" href="/get-started/installation">
+    Complete setup guide for humans and agents
+  </Card>
+  <Card title="Overview" icon="book" href="/overview">
+    Learn how agent orchestration works
+  </Card>
+  <Card title="Configuration" icon="gear" href="/configuration">
+    Customize agents, models, and features
+  </Card>
+</CardGroup>
+
+## Why Oh My OpenAgent Exists
+
+Claude Code is good. But it's a single agent running a single model doing everything alone. Anthropic wants you locked in. OpenAI wants you locked in. Everyone wants you locked in.
+
+**Oh My OpenAgent doesn't play that game.**
+
+It orchestrates across models, picking the right brain for the right job:
+
+- **Claude Opus** for orchestration and planning
+- **GPT-5.3 Codex** for deep autonomous work
+- **Gemini 3 Pro** for frontend and visual tasks  
+- **Kimi K2.5** as a Claude-like alternative
+- **Haiku/MiniMax** for speed on simple tasks
+
+All working together, automatically.
+
+<Note>
+  The future isn't picking one winner — it's orchestrating them all. Models get cheaper every month. Smarter every month. No single provider will dominate. We're building for that open market, not their walled gardens.
+</Note>
+
+## Key Differentiators
+
+### 🤖 11 Specialized Agents
+
+Instead of one agent doing everything, OmO deploys specialists:
+
+- **Sisyphus** — Main orchestrator, never stops until done
+- **Hephaestus** — Autonomous deep worker on GPT-5.3 Codex
+- **Prometheus** — Strategic planner with interview mode
+- **Oracle** — Architecture consultation and debugging
+- **Librarian** — Documentation and code search
+- **Explore** — Fast codebase grep
+- **Atlas** — Todo orchestration and execution
+- **Metis**, **Momus**, **Multimodal Looker**, **Sisyphus Junior** — Supporting specialists
+
+### 🔗 Hash-Anchored Edits
+
+Inspired by [oh-my-pi](https://github.com/can1357/oh-my-pi), every line comes tagged with a content hash:
+
+```
+11#VK| function hello() {
+22#XJ|   return "world";
+33#MB| }
+```
+
+The agent edits by referencing those tags. If the file changed since the last read, the hash won't match and the edit is rejected before corruption.
+
+**Result:** Grok Code Fast 1 went from **6.7% → 68.3%** success rate just from changing the edit tool.
+
+<Tip>
+  This solves [The Harness Problem](https://blog.can.ac/2026/02/12/the-harness-problem/) — most agent failures aren't the model, it's the edit tool.
+</Tip>
+
+### 🛠️ 46 Lifecycle Hooks
+
+Oh My OpenAgent extends OpenCode with 46 hooks across multiple tiers:
+
+- **Session hooks** (23) — lifecycle management, context injection
+- **Tool-guard hooks** (10) — file protection, output truncation  
+- **Transform hooks** (4) — context injection, thinking validation
+- **Continuation hooks** (7) — auto-resume, GPT permission tails
+- **Skill hooks** (2) — domain-specific instructions
+
+### 🧠 Background Agents
+
+Fire 5+ specialists in parallel. While one agent writes code, another researches patterns, another checks documentation. Context stays lean. Results when ready.
+
+Like having a real dev team, not a single pair of hands.
+
+### ⚡ `ultrawork` Command
+
+Type `ultrawork` (or `ulw`). That's it.
+
+The agent figures everything out. Explores your codebase. Researches patterns. Implements the feature. Verifies with diagnostics. Keeps working until done.
+
+### 🚪 IntentGate
+
+Before acting on any request, Sisyphus classifies your true intent. Are you asking for research? Implementation? Investigation? A fix?
+
+The Intent Gate figures out what you actually want, not just the literal words you typed. No more literal misinterpretations.
+
+### 🎯 LSP + AST-Grep Integration
+
+- **LSP tools**: `lsp_rename`, `lsp_goto_definition`, `lsp_find_references`, `lsp_diagnostics`
+- **AST-Grep**: Pattern-aware code search and rewriting across 25 languages
+- **Tmux**: Full interactive terminal for REPLs, debuggers, TUI apps
+
+IDE precision for every agent.
+
+### 📚 Built-in MCPs
+
+Three remote MCP servers, always available:
+
+- **Exa** — Web search (Exa/Tavily)
+- **Context7** — Official documentation lookup
+- **Grep.app** — GitHub code search
+
+Plus skill-embedded MCPs that spin up on-demand and shut down after use to keep your context window clean.
+
+## Claude Code Compatibility
+
+You dialed in your Claude Code setup. Good.
+
+Every hook, command, skill, MCP, and plugin works here unchanged. Full compatibility.
+
+## The Philosophy
+
+> "If Claude Code does in 7 days what a human does in 3 months, Sisyphus does it in 1 hour. It just works until the task is done. It is a discipline agent."
+> 
+> — B, Quant Researcher
+
+We're past the era of reading docs. We're past the era of one model for all tasks. We're past the era of manual orchestration.
+
+**Install. Type `ultrawork`. Done.**
+
+<Info>
+  For the full philosophy, read the [Ultrawork Manifesto](/manifesto).
+</Info>
+
+## What's Next?
+
+<Steps>
+  <Step title="Quick Start">
+    Get to a working state in under 5 minutes with the [Quick Start Guide](/get-started/quickstart).
+  </Step>
+  
+  <Step title="Installation">
+    Complete setup for humans and LLM agents in the [Installation Guide](/get-started/installation).
+  </Step>
+  
+  <Step title="Learn Orchestration">
+    Understand how agents collaborate in the [Overview](/overview).
+  </Step>
+  
+  <Step title="Customize">
+    Configure agents, models, and features in the [Configuration Reference](/configuration).
+  </Step>
+</Steps>
+
+---
+
+<CardGroup cols={3}>
+  <Card title="Discord Community" icon="discord" href="https://discord.gg/PUwSMR9XNk">
+    Join 1000+ OmO users
+  </Card>
+  <Card title="GitHub Repository" icon="github" href="https://github.com/code-yeongyu/oh-my-openagent">
+    Star the project
+  </Card>
+  <Card title="Follow @justsisyphus" icon="x-twitter" href="https://x.com/justsisyphus">
+    News and updates
+  </Card>
+</CardGroup>

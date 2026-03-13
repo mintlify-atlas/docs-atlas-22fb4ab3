@@ -1,0 +1,501 @@
+---
+title: "Tool Guard Hooks"
+description: "Pre and post tool execution hooks for validation, injection, and enhancement"
+---
+
+## Overview
+
+Tool Guard hooks intercept tool execution to validate inputs, inject context, enhance outputs, and enforce policies. These 11 hooks ensure code quality, prevent common mistakes, and provide intelligent assistance during tool calls.
+
+## Hook Events
+
+Tool Guard hooks respond to:
+- `tool.execute.before` - Before a tool is executed (input validation)
+- `tool.execute.after` - After a tool completes (output enhancement)
+- `event` - Session lifecycle events for cleanup
+
+## Code Quality Hooks
+
+### commentChecker
+
+Blocks AI-generated comment patterns and enforces code quality standards.
+
+<ParamField path="config.custom_prompt" type="string">
+  Custom prompt for comment checking CLI
+</ParamField>
+
+**Events:** `tool.execute.before`, `tool.execute.after`
+
+**Tracked tools:** `write`, `edit`, `multiedit`, `apply_patch`
+
+**Hook signature:**
+```typescript
+createCommentCheckerHooks(config?: CommentCheckerConfig): {
+  "tool.execute.before": (input: {
+    tool: string
+    sessionID: string
+    callID: string
+  }, output: {
+    args: Record<string, unknown>
+  }) => Promise<void>
+  "tool.execute.after": (input: {
+    tool: string
+    sessionID: string
+    callID: string
+  }, output: {
+    title: string
+    output: string
+    metadata: unknown
+  }) => Promise<void>
+}
+```
+
+**Blocked patterns:**
+- AI-generated filler comments
+- Unnecessary code explanations
+- Redundant documentation
+- Empty catch blocks with comments
+
+**Configuration:**
+```jsonc
+"comment_checker": {
+  "custom_prompt": "Additional rules for comment validation..."
+}
+```
+
+**How it works:**
+1. Registers pending call on `tool.execute.before`
+2. Extracts file content from tool args
+3. On `tool.execute.after`, analyzes written content with CLI
+4. Injects error into output if violations found
+
+**Debug mode:**
+```bash
+COMMENT_CHECKER_DEBUG=1 opencode
+# Logs to /tmp/comment-checker-debug.log
+```
+
+---
+
+### writeExistingFileGuard
+
+Requires Read before Write on existing files to prevent accidental overwrites.
+
+**Events:** `tool.execute.before`, `event`
+
+**Hook signature:**
+```typescript
+createWriteExistingFileGuardHook(ctx: PluginInput): {
+  "tool.execute.before": (input, output) => Promise<void>
+  event: (event: { type: string; properties?: unknown }) => Promise<void>
+}
+```
+
+**Tracked tools:** `read`, `write`
+
+**Permission model:**
+```typescript
+// Session state per file
+interface ReadPermissions {
+  [sessionID: string]: Set<string>  // Canonical file paths
+}
+
+// Read grants write permission
+read("/path/to/file.ts") → registerReadPermission(sessionID, canonicalPath)
+
+// Write consumes permission
+write("/path/to/file.ts") → consumeReadPermission(sessionID, canonicalPath)
+
+// Permission missing?
+write("/path/to/file.ts") → throw new Error("File already exists. Use edit tool instead.")
+```
+
+**Bypass mechanisms:**
+```typescript
+// 1. Hidden overwrite parameter (hook-only)
+write({ filePath: "/path/to/file.ts", overwrite: true })  // ✅ Allowed
+
+// 2. .sisyphus/ directory exception
+write({ filePath: ".sisyphus/state.md" })  // ✅ Always allowed
+
+// 3. Read permission
+read({ filePath: "/path/to/file.ts" })
+write({ filePath: "/path/to/file.ts" })  // ✅ Allowed after read
+```
+
+**Limits:**
+- Max tracked sessions: 256 (LRU eviction)
+- Max paths per session: 1024
+
+**Canonical path resolution:**
+```typescript
+// Handles symlinks and case-sensitivity
+const canonicalPath = toCanonicalPath(resolvedPath)
+// Uses realpathSync.native() to resolve symlinks
+// Preserves filesystem casing for case-sensitive volumes
+```
+
+**Session cleanup:**
+```typescript
+event: async ({ event }) => {
+  if (event.type === "session.deleted") {
+    readPermissionsBySession.delete(sessionID)
+    sessionLastAccess.delete(sessionID)
+  }
+}
+```
+
+**Configuration:**
+```jsonc
+// Disable guard
+"disabled_hooks": ["write-existing-file-guard"]
+```
+
+---
+
+## Content Injection Hooks
+
+### rulesInjector
+
+Auto-injects AGENTS.md, .rules, and CLAUDE.md files into tool output.
+
+**Events:** `tool.execute.after`
+
+**Tracked tools:** `read`, `write`, `edit`, `multiedit`
+
+**Hook signature:**
+```typescript
+createRulesInjectorHook(
+  ctx: PluginInput,
+  modelCacheState: ModelCacheState
+): (input, output) => Promise<void>
+```
+
+**Discovery algorithm:**
+```
+tool.execute.after("read", "/project/src/foo/bar.ts")
+  → findRuleFiles("/project/src/foo/bar.ts")
+  → Search paths:
+     1. /project/src/foo/AGENTS.md
+     2. /project/src/AGENTS.md
+     3. /project/AGENTS.md
+  → calculateDistance(rulePath, targetPath)  # Lower = closer
+  → Inject closest rule file(s) into output
+```
+
+**Rule file names:**
+- `AGENTS.md` (primary)
+- `.rules`
+- `CLAUDE.md`
+
+**Truncation:**
+```typescript
+// Adapts to model context window
+if (contextLimit >= 1_000_000) {
+  // 1M+ context: inject full content
+} else if (contextLimit >= 200_000) {
+  // 200K+: inject first 50% + last 25%
+} else {
+  // Smaller: inject summary only
+}
+```
+
+**Per-session dedup:**
+```typescript
+// Prevents re-injection within same session
+const cache = createSessionCacheStore()
+if (cache.isInjected(sessionID, canonicalPath)) {
+  return  // Skip injection
+}
+cache.markInjected(sessionID, canonicalPath)
+```
+
+**Configuration:**
+```jsonc
+"disabled_hooks": ["rules-injector"]  // Disable auto-injection
+```
+
+---
+
+### directoryAgentsInjector
+
+Injects directory-specific AGENTS.md into context (legacy, superseded by native OpenCode support in v1.25.0+).
+
+**Events:** `tool.execute.before`
+
+**Auto-disables:** On OpenCode >= 1.25.0
+
+**Configuration:**
+```jsonc
+"disabled_hooks": ["directory-agents-injector"]
+```
+
+---
+
+### directoryReadmeInjector
+
+Injects directory README.md into context when operating in a directory.
+
+**Events:** `tool.execute.before`
+
+**Behavior:** Similar to directoryAgentsInjector but for README.md files.
+
+---
+
+## Output Enhancement Hooks
+
+### toolOutputTruncator
+
+Truncates oversized tool output to prevent context overflow.
+
+**Events:** `tool.execute.after`
+
+**Hook signature:**
+```typescript
+createToolOutputTruncatorHook(
+  ctx: PluginInput,
+  options: {
+    modelCacheState: ModelCacheState
+    experimental?: ExperimentalConfig
+  }
+): (input, output) => Promise<void>
+```
+
+**Truncation strategy:**
+```typescript
+const MAX_OUTPUT_TOKENS = contextLimit * 0.10  // 10% of context window
+
+if (estimatedTokens > MAX_OUTPUT_TOKENS) {
+  output.output = truncateToTokenLimit(output.output, MAX_OUTPUT_TOKENS)
+  output.output += "\n\n[Output truncated due to size. Use filters or pagination.]"
+}
+```
+
+**Configuration:**
+```jsonc
+"experimental": {
+  "tool_output_truncation_ratio": 0.10  // Adjust truncation threshold
+}
+```
+
+---
+
+### hashlineReadEnhancer
+
+Enhances Read tool output with line hashes for precise editing.
+
+**Events:** `tool.execute.after`
+
+**Hook signature:**
+```typescript
+createHashlineReadEnhancerHook(
+  ctx: PluginInput,
+  options: { hashline_edit: { enabled: boolean } }
+): (input, output) => Promise<void>
+```
+
+**Output format:**
+```typescript
+// Before
+1| function foo() {
+2|   return 42
+3| }
+
+// After (with hashlineReadEnhancer)
+1#abc123| function foo() {
+2#def456|   return 42
+3#ghi789| }
+
+// Enables precise editing:
+edit({
+  filePath: "file.ts",
+  oldString: "#def456",  // Line hash reference
+  newString: "  return 100"
+})
+```
+
+**Configuration:**
+```jsonc
+"hashline_edit": true  // Enable hash-based editing
+```
+
+---
+
+### readImageResizer
+
+Resizes images in Read tool output for context efficiency.
+
+**Events:** `tool.execute.after`
+
+**Tracked tools:** `read`
+
+**Behavior:**
+```typescript
+if (isImageFile(filePath) && imageSize > MAX_IMAGE_SIZE) {
+  output.metadata.resized = true
+  output.metadata.originalSize = imageSize
+  output.metadata.newSize = resizedSize
+}
+```
+
+---
+
+## Error Recovery Hooks
+
+### jsonErrorRecovery
+
+Detects JSON parse errors in tool calls and injects correction reminders.
+
+**Events:** `tool.execute.after`
+
+**Hook signature:**
+```typescript
+createJsonErrorRecoveryHook(ctx: PluginInput): (input, output) => Promise<void>
+```
+
+**Detection patterns:**
+```typescript
+const JSON_ERROR_PATTERNS = [
+  /json\.parse/i,
+  /unexpected token/i,
+  /invalid json/i,
+  /malformed json/i,
+  /syntax error.*json/i
+]
+
+if (JSON_ERROR_PATTERNS.some(pattern => output.output.match(pattern))) {
+  output.output += `\n\n<SYSTEM_REMINDER>
+JSON parse error detected. Common fixes:
+- Remove trailing commas
+- Escape special characters in strings
+- Use double quotes for keys
+- Validate JSON structure
+</SYSTEM_REMINDER>`
+}
+```
+
+**Configuration:**
+```jsonc
+"disabled_hooks": ["json-error-recovery"]
+```
+
+---
+
+## Task Management Hooks
+
+### emptyTaskResponseDetector
+
+Detects when delegated tasks return empty or failed responses.
+
+**Events:** `tool.execute.after`
+
+**Tracked tools:** `delegate_task`
+
+**Hook signature:**
+```typescript
+createEmptyTaskResponseDetectorHook(ctx: PluginInput): (input, output) => Promise<void>
+```
+
+**Detection:**
+```typescript
+if (tool === "delegate_task" && (!output.output || output.output.trim().length === 0)) {
+  output.output = "<TASK_FAILED>\nSubagent returned empty response. Task may have failed silently.\n"
+  output.title = "Task Failed"
+}
+```
+
+---
+
+### tasksTodowriteDisabler
+
+Disables TodoWrite tool when native task system is active (prevents conflicts).
+
+**Events:** `tool.execute.before`
+
+**Configuration:**
+```jsonc
+"experimental": {
+  "new_task_system_enabled": true  // Disables TodoWrite
+}
+```
+
+**Behavior:**
+```typescript
+if (tool === "todowrite" && experimental?.new_task_system_enabled) {
+  throw new Error("TodoWrite disabled: Use native task system instead")
+}
+```
+
+---
+
+## Hook Composition
+
+Tool Guard hooks are created via `createToolGuardHooks()` in `src/plugin/hooks/create-tool-guard-hooks.ts`:
+
+```typescript
+export function createToolGuardHooks(args: {
+  ctx: PluginContext
+  pluginConfig: OhMyOpenCodeConfig
+  modelCacheState: ModelCacheState
+  isHookEnabled: (hookName: HookName) => boolean
+  safeHookEnabled: boolean
+}): ToolGuardHooks
+```
+
+Each hook is wrapped with `safeCreateHook()` for error isolation:
+
+```typescript
+const safeHook = <T>(hookName: HookName, factory: () => T): T | null =>
+  safeCreateHook(hookName, factory, { enabled: safeHookEnabled })
+
+const commentChecker = isHookEnabled("comment-checker")
+  ? safeHook("comment-checker", () => createCommentCheckerHooks(config))
+  : null
+```
+
+## Disabling Hooks
+
+```jsonc
+"disabled_hooks": [
+  "comment-checker",
+  "write-existing-file-guard",
+  "rules-injector",
+  "tool-output-truncator",
+  "json-error-recovery"
+]
+```
+
+## Hook Execution Order
+
+Tool Guard hooks execute in this order:
+
+### Before Tool Execution
+1. `tasksTodowriteDisabler`
+2. `writeExistingFileGuard`
+3. `directoryAgentsInjector`
+4. `directoryReadmeInjector`
+5. `rulesInjector` (pre-read setup)
+6. `commentChecker` (register pending call)
+
+### After Tool Execution
+1. `commentChecker` (validate output)
+2. `jsonErrorRecovery`
+3. `emptyTaskResponseDetector`
+4. `toolOutputTruncator`
+5. `hashlineReadEnhancer`
+6. `readImageResizer`
+7. `rulesInjector` (inject content)
+
+## See Also
+
+<CardGroup cols={3}>
+  <Card title="Session Hooks" icon="circle-play" href="/api/hooks/session-hooks">
+    Session lifecycle management
+  </Card>
+  <Card title="Transform Hooks" icon="wand-magic-sparkles" href="/api/hooks/transform-hooks">
+    Message transformation hooks
+  </Card>
+  <Card title="Continuation Hooks" icon="repeat" href="/api/hooks/continuation-hooks">
+    Loop and boulder mechanisms
+  </Card>
+</CardGroup>

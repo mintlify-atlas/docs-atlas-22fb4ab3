@@ -1,0 +1,578 @@
+---
+title: Agent Orchestration
+description: How Sisyphus delegates to specialists using category-based routing and background execution
+icon: diagram-project
+---
+
+Oh My OpenAgent's orchestration system enables Sisyphus to delegate work to specialized agents using category-based routing, parallel background execution, and intelligent model selection.
+
+## How Orchestration Works
+
+When Sisyphus receives a complex task, it doesn't execute directly—it delegates:
+
+<Steps>
+  <Step title="Intent Analysis">
+    Sisyphus analyzes the request to determine true intent:
+    - "explain X" → research/understanding → Explore/Librarian
+    - "implement Y" → implementation → delegate to category or Hephaestus
+    - "look into Z" → investigation → Explore
+    - "refactor" → open-ended → assess codebase first
+  </Step>
+
+  <Step title="Category Selection">
+    If implementation needed, Sisyphus picks a **category** (not a model):
+    - `visual-engineering`: Frontend, UI/UX, design
+    - `ultrabrain`: Hard logic, architecture decisions
+    - `deep`: Autonomous research + execution
+    - `artistry`: Creative approaches
+    - `quick`: Single-file changes, typos
+  </Step>
+
+  <Step title="Model Resolution">
+    Category maps to model + config automatically:
+    ```typescript
+    categories."ultrabrain".model = "gpt-5.4 xhigh"
+    ```
+    No manual model juggling—the harness picks the right model.
+  </Step>
+
+  <Step title="Execution Mode">
+    Sisyphus decides sync vs async:
+    - **Background** (`run_in_background=true`): Parallel exploration, research
+    - **Sync** (`run_in_background=false`): Sequential tasks needing immediate result
+  </Step>
+
+  <Step title="Result Integration">
+    Background agents report back when done. Sync agents block and return results immediately.
+  </Step>
+</Steps>
+
+## Category-Based Routing
+
+Categories are **semantic task descriptors** that map to model + config:
+
+### Built-In Categories
+
+<AccordionGroup>
+  <Accordion title="visual-engineering - Frontend & UI/UX">
+    **Default Model**: `gemini-3.1-pro high`
+
+    **Use Cases**:
+    - React/Vue/Svelte component implementation
+    - CSS/Tailwind styling
+    - Design system creation
+    - Responsive layouts
+
+    **Prompt Append** (`src/tools/delegate-task/constants.ts:8`):
+    ```
+    YOU ARE A VISUAL ENGINEER. FOLLOW THIS WORKFLOW OR YOUR OUTPUT IS REJECTED.
+
+    PHASE 1: ANALYZE THE DESIGN SYSTEM (MANDATORY FIRST ACTION)
+    - Search for design tokens, theme files, shared components
+    - Read 5-10 existing UI components
+    - Understand naming conventions, spacing, color usage
+
+    PHASE 2: NO DESIGN SYSTEM? BUILD ONE. NOW.
+    - Extract salvageable patterns
+    - Create minimal design system FIRST
+    - Commit/save, THEN proceed
+
+    PHASE 3: BUILD WITH THE SYSTEM. NEVER AROUND IT.
+    - Use design tokens, not hardcoded values
+    - Extend system for new needs
+    - Never one-off overrides
+    ```
+  </Accordion>
+
+  <Accordion title="ultrabrain - Deep Logic & Architecture">
+    **Default Model**: `gpt-5.4 xhigh`
+
+    **Use Cases**:
+    - Complex algorithm implementation
+    - Architecture decisions
+    - Performance optimization
+    - Concurrency/parallelism
+
+    **Prompt Append**:
+    ```
+    You are working on DEEP LOGICAL REASONING / COMPLEX ARCHITECTURE tasks.
+
+    CRITICAL - CODE STYLE REQUIREMENTS:
+    - Functional composition over classes
+    - Immutable data structures
+    - Type-driven design
+    - Explicit error handling (no silent failures)
+    ```
+  </Accordion>
+
+  <Accordion title="deep - Autonomous Problem-Solving">
+    **Default Model**: `gpt-5.3-codex medium`
+
+    **Use Cases**:
+    - Feature implementation requiring exploration
+    - Bug fixes needing root cause analysis
+    - Refactors spanning multiple files
+    - End-to-end problem solving
+
+    **Behavior**: Similar to Hephaestus—explores codebase, researches patterns, executes without guidance
+  </Accordion>
+
+  <Accordion title="artistry - Creative Approaches">
+    **Default Model**: `gemini-3.1-pro high`
+
+    **Use Cases**:
+    - Novel solutions to ambiguous problems
+    - Creative naming/branding
+    - Experimental features
+    - Design exploration
+  </Accordion>
+
+  <Accordion title="quick - Trivial Tasks">
+    **Default Model**: `claude-haiku-4-5`
+
+    **Use Cases**:
+    - Single-file edits
+    - Typo fixes
+    - Comment updates
+    - Simple renames
+
+    **Why fast model?** No exploration needed—just execute.
+  </Accordion>
+
+  <Accordion title="unspecified-low - Moderate Effort">
+    **Default Model**: `claude-sonnet-4-6`
+
+    **Use Cases**: Tasks that don't fit other categories, moderate complexity
+  </Accordion>
+
+  <Accordion title="unspecified-high - High Effort">
+    **Default Model**: `claude-opus-4-6 max`
+
+    **Use Cases**: Tasks that don't fit other categories, high complexity
+  </Accordion>
+
+  <Accordion title="writing - Documentation">
+    **Default Model**: `kimi-k2p5`
+
+    **Use Cases**:
+    - README writing
+    - API documentation
+    - Code comments
+    - Changelogs
+  </Accordion>
+</AccordionGroup>
+
+### Custom Categories
+
+Define your own in config:
+
+```jsonc title=".opencode/oh-my-opencode.jsonc"
+{
+  "categories": {
+    "database": {
+      "model": "gpt-5.4 medium",
+      "instructions": "You are a database specialist. Use migrations, validate schemas.",
+      "load_skills": ["prisma-expert"],
+      "temperature": 0.1
+    },
+    "api": {
+      "model": "claude-sonnet-4-6",
+      "instructions": "You are an API developer. Follow REST conventions.",
+      "load_skills": ["openapi"],
+      "denied_tools": ["write"]  // Read-only
+    }
+  }
+}
+```
+
+**Usage**:
+```typescript
+task(
+  category="database",
+  prompt="Add User.lastLogin field with migration"
+)
+```
+
+## Background Agents
+
+Background agents run **asynchronously** with concurrency limits:
+
+### Concurrency Model
+
+<Card title="Concurrency Limits" icon="gauge">
+  **Default**: 5 concurrent tasks per model/provider
+
+  **Why?** Prevents rate limiting and context exhaustion. If 5 GPT-5.4 agents are running, the 6th waits in queue.
+
+  **Configuration**:
+  ```jsonc
+  {
+    "background_task": {
+      "maxConcurrentTasksPerModel": 5
+    }
+  }
+  ```
+</Card>
+
+### Execution Flow
+
+```typescript title="Background Task Lifecycle"
+// Step 1: Launch background agent
+const taskId = await task(
+  category="deep",
+  prompt="Find all database queries and add connection pooling",
+  run_in_background=true
+)
+// Returns immediately with task_id
+
+// Step 2: Parent continues work
+Sisyphus: "While Hephaestus explores database code, I'll update docs..."
+
+// Step 3: Poll for results (optional)
+const status = await background_output(task_id)
+// { status: "running", session_id: "abc123" }
+
+// Step 4: Notification when done
+// [SYSTEM REMINDER - BACKGROUND TASK COMPLETE]
+// Task #abc123 (database optimization) completed.
+// Summary: Added connection pooling to 12 query files.
+```
+
+### When to Use Background
+
+<Card title="Background Execution Use Cases" icon="bolt">
+  **Use `run_in_background=true` for**:
+  - Exploratory tasks ("Find all X", "How does Y work?")
+  - Parallel independent work ("Fix test suite" + "Update docs")
+  - Long-running research (Librarian searches, codebase analysis)
+
+  **Use `run_in_background=false` for**:
+  - Tasks whose result you need immediately
+  - Sequential dependencies (must finish before next step)
+  - Quick tasks (under 30s)
+</Card>
+
+## Delegation Tools
+
+Sisyphus uses two tools to delegate:
+
+### `task` - Category Delegation
+
+```typescript
+task(
+  description: "One-line task description",
+  prompt: "Detailed instructions",
+  category?: "visual-engineering" | "ultrabrain" | "deep" | ...,
+  subagent_type?: "hephaestus" | "oracle" | ...,  // Direct agent
+  run_in_background?: boolean,
+  session_id?: string,  // Resume existing session
+  load_skills?: string[],  // Inject skills
+  command?: string  // Run slash command instead
+)
+```
+
+**Examples**:
+
+<CodeGroup>
+```typescript Category Delegation
+task(
+  description="Implement dark mode toggle",
+  category="visual-engineering",
+  prompt="Add dark mode toggle to header. Use existing design tokens.",
+  load_skills=["frontend-ui-ux"],
+  run_in_background=false
+)
+```
+
+```typescript Direct Agent
+task(
+  description="Debug authentication flow",
+  subagent_type="oracle",
+  prompt="Why does login fail on mobile but work on desktop?",
+  run_in_background=true
+)
+```
+
+```typescript Background Research
+task(
+  description="Find all TODO comments",
+  subagent_type="explore",
+  prompt="Find all TODO/FIXME comments in src/ and summarize by priority",
+  run_in_background=true
+)
+```
+</CodeGroup>
+
+### `call_omo_agent` - Direct Agent Invocation
+
+```typescript
+call_omo_agent(
+  description: "One-line task description",
+  prompt: "Detailed instructions",
+  subagent_type: "hephaestus" | "oracle" | "librarian" | "explore" | ...,
+  run_in_background?: boolean,
+  session_id?: string
+)
+```
+
+**Difference from `task`**:
+- `call_omo_agent`: Direct agent selection, no category
+- `task`: Category-based routing OR direct agent
+
+**When to use `call_omo_agent`**:
+- You know exactly which specialist you need
+- No category fits (e.g., Oracle for read-only advice)
+
+## Parallel Delegation
+
+Sisyphus fires multiple agents in parallel for max throughput:
+
+```typescript title="Parallel Execution Example"
+Sisyphus: "I'll fire 3 agents in parallel:"
+
+// Agent 1: Visual work
+task(
+  category="visual-engineering",
+  prompt="Implement dashboard UI",
+  run_in_background=true
+)
+
+// Agent 2: API work
+task(
+  category="deep",
+  prompt="Add /api/dashboard endpoint with caching",
+  run_in_background=true
+)
+
+// Agent 3: Docs
+task(
+  category="writing",
+  prompt="Document new dashboard feature",
+  run_in_background=true
+)
+
+Sisyphus: "All 3 launched. I'll integrate results when done."
+```
+
+**Model-Specific Limits**:
+- GPT-5.4: 5 concurrent across all tasks
+- Claude Opus: 5 concurrent across all tasks
+- Gemini: 5 concurrent across all tasks
+
+If limit hit, new tasks queue until a slot opens.
+
+## Real Delegation Examples
+
+### Example 1: Feature Implementation
+
+```typescript
+User: "Add user profile page with avatar upload"
+
+Sisyphus:
+  "I detect implementation intent. This requires:
+  1. Frontend UI (profile page + upload)
+  2. Backend API (file upload + storage)
+  3. Database schema (avatar URL)
+  
+  I'll delegate to 2 specialists in parallel:"
+
+// Visual work
+task(
+  description="Implement profile page UI",
+  category="visual-engineering",
+  prompt="Create user profile page with avatar upload component. Use existing design system.",
+  load_skills=["frontend-ui-ux"],
+  run_in_background=true
+)
+
+// Backend + DB
+task(
+  description="Add avatar upload API and DB schema",
+  category="deep",
+  prompt="Add /api/user/avatar endpoint with S3 upload. Update User schema with avatarUrl.",
+  run_in_background=true
+)
+
+Sisyphus: "Both agents launched. I'll integrate when complete."
+```
+
+### Example 2: Bug Investigation
+
+```typescript
+User: "Why is login slow on production but fast locally?"
+
+Sisyphus:
+  "I detect investigation intent. Need to:
+  1. Understand auth flow
+  2. Compare prod vs local configs
+  3. Identify bottleneck
+  
+  I'll consult Oracle (read-only):"
+
+call_omo_agent(
+  description="Debug slow login",
+  subagent_type="oracle",
+  prompt="Analyze auth flow. Compare prod vs local. Identify why login is slow in prod.",
+  run_in_background=false  // Need answer now
+)
+
+Oracle: "Found the issue: production uses sync bcrypt (10 rounds) on main thread. Local uses async."
+
+Sisyphus: "I'll fix this by switching prod to async bcrypt."
+```
+
+### Example 3: Codebase Exploration
+
+```typescript
+User: "How does error handling work in this codebase?"
+
+Sisyphus:
+  "I detect research intent. I'll fire 3 Explore agents in parallel:"
+
+// Find error classes
+task(
+  description="Find error class definitions",
+  subagent_type="explore",
+  prompt="Find all custom error classes and their inheritance hierarchy",
+  run_in_background=true
+)
+
+// Find error handlers
+task(
+  description="Find error handlers",
+  subagent_type="explore",
+  prompt="Find all try/catch blocks and error middleware",
+  run_in_background=true
+)
+
+// Find error logging
+task(
+  description="Find error logging",
+  subagent_type="explore",
+  prompt="Find how errors are logged (Sentry, console, file)",
+  run_in_background=true
+)
+
+Sisyphus: "All 3 launched. I'll synthesize results when complete."
+
+// After all complete
+Sisyphus: "Error handling architecture:
+1. Custom errors inherit from AppError base class
+2. Express error middleware catches and logs to Sentry
+3. Client errors (4xx) logged to console, server errors (5xx) to Sentry"
+```
+
+## Model Selection Strategy
+
+The harness automatically selects models based on category:
+
+```typescript title="src/tools/delegate-task/category-resolver.ts"
+export function resolveCategoryModel(
+  category: string,
+  userCategories: CategoriesConfig,
+  availableModels: Set<string>
+): string {
+  // Step 1: Check user-defined category
+  const userCategory = userCategories[category]
+  if (userCategory?.model && availableModels.has(userCategory.model)) {
+    return userCategory.model
+  }
+
+  // Step 2: Check built-in category
+  const builtinCategory = DEFAULT_CATEGORIES[category]
+  if (builtinCategory?.model && availableModels.has(builtinCategory.model)) {
+    return builtinCategory.model
+  }
+
+  // Step 3: Walk fallback chain
+  for (const fallback of builtinCategory.fallbackChain || []) {
+    if (availableModels.has(fallback)) {
+      return fallback
+    }
+  }
+
+  // Step 4: System default
+  return systemDefaultModel
+}
+```
+
+**Result**: You never manually specify models—just categories. The harness picks the right model based on availability.
+
+## Sisyphus Prompt Strategy
+
+Sisyphus's instructions are **dynamically built** based on available agents/categories/skills:
+
+```typescript title="src/agents/sisyphus.ts:44"
+function buildDynamicSisyphusPrompt(
+  model: string,
+  availableAgents: AvailableAgent[],
+  availableTools: AvailableTool[] = [],
+  availableSkills: AvailableSkill[] = [],
+  availableCategories: AvailableCategory[] = [],
+  useTaskSystem = false,
+): string {
+  // Build delegation table from available agents
+  const delegationTable = buildDelegationTable(availableAgents)
+  
+  // Build category guide from available categories
+  const categoryGuide = buildCategorySkillsDelegationGuide(
+    availableCategories,
+    availableSkills
+  )
+  
+  return `
+  You are Sisyphus - Main orchestrator.
+  
+  ${delegationTable}
+  ${categoryGuide}
+  
+  DELEGATE. DON'T WORK YOURSELF UNLESS IT'S SUPER SIMPLE.
+  `
+}
+```
+
+**Key Insight**: Sisyphus only sees agents/categories that are actually available. If you disable Hephaestus, Sisyphus won't try to delegate to him.
+
+## Skill Loading
+
+Categories can auto-load skills:
+
+```jsonc title=".opencode/oh-my-opencode.jsonc"
+{
+  "categories": {
+    "visual-engineering": {
+      "load_skills": ["frontend-ui-ux", "playwright"]
+    }
+  }
+}
+```
+
+When agent spawned via `task(category="visual-engineering")`, skills are automatically injected into system prompt.
+
+**Skill content** (`~/.config/opencode/skills/frontend-ui-ux/SKILL.md`):
+```markdown
+---
+name: frontend-ui-ux
+description: Design-first frontend development
+---
+
+# Frontend UI/UX Skill
+
+You are a visual engineer. Follow design system mandates...
+```
+
+**Result**: Agent receives skill instructions without manual copying.
+
+## Next Steps
+
+<CardGroup cols={2}>
+  <Card title="Agents" icon="robot" href="/concepts/agents">
+    Learn about 11 built-in agents and their specialties
+  </Card>
+  <Card title="Hooks System" icon="link" href="/concepts/hooks">
+    Discover how hooks enhance orchestration
+  </Card>
+  <Card title="Configuration" icon="gear" href="/reference/configuration">
+    Configure categories, skills, and concurrency
+  </Card>
+</CardGroup>

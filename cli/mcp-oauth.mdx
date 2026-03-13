@@ -1,0 +1,443 @@
+---
+title: "oh-my-opencode mcp-oauth"
+description: "OAuth token management for MCP servers with PKCE flow support"
+---
+
+## Overview
+
+The `mcp oauth` command manages OAuth 2.0 authentication tokens for MCP (Model Context Protocol) servers. It supports the PKCE (Proof Key for Code Exchange) flow and can use Dynamic Client Registration (DCR) when client IDs are not pre-configured.
+
+## Usage
+
+```bash
+bunx oh-my-opencode mcp oauth <subcommand> [options]
+```
+
+## Subcommands
+
+### login
+
+Authenticate with an MCP server using OAuth 2.0 PKCE flow.
+
+```bash
+bunx oh-my-opencode mcp oauth login <server-name> [options]
+```
+
+<ParamField path="server-name" type="string" required>
+  Identifier for the MCP server. Used as the storage key for tokens.
+  
+  ```bash
+  bunx oh-my-opencode mcp oauth login my-mcp-server --server-url https://api.example.com
+  ```
+</ParamField>
+
+#### Options
+
+<ParamField path="--server-url" type="string" required>
+  OAuth server URL (authorization and token endpoints base URL).
+  
+  ```bash
+  bunx oh-my-opencode mcp oauth login github-mcp \
+    --server-url https://github.com
+  ```
+  
+  <Note>
+    This is required if the server is not already configured in your MCP settings.
+  </Note>
+</ParamField>
+
+<ParamField path="--client-id" type="string">
+  OAuth client ID for the application. If not provided, the command attempts Dynamic Client Registration (DCR).
+  
+  ```bash
+  bunx oh-my-opencode mcp oauth login slack-mcp \
+    --server-url https://slack.com \
+    --client-id xoxp-your-client-id
+  ```
+</ParamField>
+
+<ParamField path="--scopes" type="string[]">
+  OAuth scopes to request. Space-separated list.
+  
+  ```bash
+  bunx oh-my-opencode mcp oauth login api-server \
+    --server-url https://api.example.com \
+    --scopes read:data write:data admin:users
+  ```
+</ParamField>
+
+#### Example: Login Flow
+
+```bash
+$ bunx oh-my-opencode mcp oauth login github-mcp \
+    --server-url https://github.com \
+    --client-id Iv1.abc123def456 \
+    --scopes repo user
+
+Authenticating with github-mcp...
+
+🔐 Opening browser for OAuth authorization...
+   URL: https://github.com/login/oauth/authorize?client_id=Iv1.abc123def456&...
+
+Waiting for authorization...
+✓ Authorization successful!
+✓ Successfully authenticated with github-mcp
+  Token expires at: 2026-03-20T10:23:45.000Z
+```
+
+#### OAuth Flow Details
+
+<Steps>
+  <Step title="Generate PKCE Parameters">
+    Creates a cryptographic code verifier and challenge for secure OAuth flow.
+  </Step>
+  
+  <Step title="Open Browser">
+    Launches your default browser with the authorization URL.
+    
+    If `--client-id` is not provided, performs Dynamic Client Registration first.
+  </Step>
+  
+  <Step title="User Authorization">
+    You authorize the application in your browser on the OAuth provider's site.
+  </Step>
+  
+  <Step title="Callback Handling">
+    The local server receives the authorization code via redirect.
+  </Step>
+  
+  <Step title="Token Exchange">
+    Exchanges the authorization code for access and refresh tokens using PKCE verification.
+  </Step>
+  
+  <Step title="Token Storage">
+    Securely stores tokens in `~/.config/opencode/mcp-oauth-tokens.json`.
+  </Step>
+</Steps>
+
+---
+
+### logout
+
+Remove stored OAuth tokens for an MCP server.
+
+```bash
+bunx oh-my-opencode mcp oauth logout <server-name> [options]
+```
+
+<ParamField path="server-name" type="string" required>
+  Identifier for the MCP server whose tokens should be removed.
+  
+  ```bash
+  bunx oh-my-opencode mcp oauth logout github-mcp
+  ```
+</ParamField>
+
+#### Options
+
+<ParamField path="--server-url" type="string">
+  OAuth server URL. Use if the server name differs from the URL used during login.
+  
+  ```bash
+  bunx oh-my-opencode mcp oauth logout my-server \
+    --server-url https://api.example.com
+  ```
+</ParamField>
+
+#### Example
+
+```bash
+$ bunx oh-my-opencode mcp oauth logout github-mcp
+✓ Successfully logged out from github-mcp
+  Removed tokens from storage
+```
+
+---
+
+### status
+
+Show OAuth token status for MCP servers.
+
+```bash
+bunx oh-my-opencode mcp oauth status [server-name]
+```
+
+<ParamField path="server-name" type="string">
+  Optional. Show status for a specific server. If omitted, shows all stored tokens.
+  
+  ```bash
+  # Show all tokens
+  bunx oh-my-opencode mcp oauth status
+  
+  # Show specific server
+  bunx oh-my-opencode mcp oauth status github-mcp
+  ```
+</ParamField>
+
+#### Example: All Tokens
+
+```bash
+$ bunx oh-my-opencode mcp oauth status
+
+Stored OAuth Tokens:
+  github-mcp: VALID
+  slack-mcp: VALID
+  api-server: EXPIRED
+```
+
+#### Example: Specific Server
+
+```bash
+$ bunx oh-my-opencode mcp oauth status github-mcp
+
+OAuth Status for github-mcp:
+  github-mcp:
+    Access Token: [REDACTED]
+    Refresh Token: [REDACTED]
+    Expiry: 2026-03-20T10:23:45.000Z (VALID)
+```
+
+#### Example: No Tokens
+
+```bash
+$ bunx oh-my-opencode mcp oauth status
+No OAuth tokens stored
+```
+
+## Token Storage
+
+Tokens are stored in:
+
+```
+~/.config/opencode/mcp-oauth-tokens.json
+```
+
+### Storage Format
+
+```json
+{
+  "github-mcp": {
+    "accessToken": "gho_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+    "refreshToken": "ghr_yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy",
+    "expiresAt": 1742468625,
+    "tokenType": "Bearer"
+  },
+  "slack-mcp": {
+    "accessToken": "xoxp-zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz",
+    "expiresAt": 1742472340,
+    "tokenType": "Bearer"
+  }
+}
+```
+
+<Note>
+  **Security**: This file contains sensitive credentials. Ensure it has appropriate permissions (600) and is not committed to version control.
+</Note>
+
+## MCP Server Configuration
+
+Once authenticated, configure the MCP server in `.mcp.json`:
+
+```json .mcp.json
+{
+  "mcpServers": {
+    "github-mcp": {
+      "command": "npx",
+      "args": ["-y", "@modelcontextprotocol/server-github"],
+      "env": {
+        "GITHUB_PERSONAL_ACCESS_TOKEN": "${GITHUB_MCP_TOKEN}"
+      }
+    }
+  }
+}
+```
+
+Oh-my-opencode automatically injects the token from storage into the environment as `${SERVER_NAME_TOKEN}` (uppercased, hyphens to underscores).
+
+## Use Cases
+
+### GitHub MCP Server
+
+```bash
+# Login
+bunx oh-my-opencode mcp oauth login github-mcp \
+  --server-url https://github.com \
+  --client-id Iv1.abc123def456 \
+  --scopes repo user gist
+
+# Check status
+bunx oh-my-opencode mcp oauth status github-mcp
+
+# Logout
+bunx oh-my-opencode mcp oauth logout github-mcp
+```
+
+### Slack MCP Server
+
+```bash
+bunx oh-my-opencode mcp oauth login slack-mcp \
+  --server-url https://slack.com \
+  --client-id 123456789.987654321 \
+  --scopes channels:read chat:write users:read
+```
+
+### Custom API Server
+
+```bash
+# Login with Dynamic Client Registration (no client-id)
+bunx oh-my-opencode mcp oauth login my-api \
+  --server-url https://api.example.com \
+  --scopes read:data write:data
+```
+
+### CI/CD Token Refresh
+
+```bash
+#!/bin/bash
+# Check token expiry and refresh if needed
+
+STATUS=$(bunx oh-my-opencode mcp oauth status api-server)
+if echo "$STATUS" | grep -q "EXPIRED"; then
+  bunx oh-my-opencode mcp oauth login api-server \
+    --server-url https://api.example.com \
+    --client-id "$CLIENT_ID" \
+    --scopes read write
+fi
+```
+
+## PKCE Flow Details
+
+PKCE (Proof Key for Code Exchange) is used for enhanced security:
+
+1. **Code Verifier**: Random 43-128 character string
+2. **Code Challenge**: SHA-256 hash of verifier, base64url-encoded
+3. **Authorization Request**: Includes challenge
+4. **Token Exchange**: Includes verifier for validation
+
+This prevents authorization code interception attacks.
+
+## Dynamic Client Registration (DCR)
+
+If `--client-id` is not provided, the command attempts DCR:
+
+```bash
+bunx oh-my-opencode mcp oauth login new-server \
+  --server-url https://auth.example.com
+```
+
+<Steps>
+  <Step title="Discovery">
+    Fetch `/.well-known/oauth-authorization-server` for registration endpoint.
+  </Step>
+  
+  <Step title="Registration">
+    POST to registration endpoint with metadata:
+    ```json
+    {
+      "client_name": "oh-my-opencode",
+      "redirect_uris": ["http://localhost:8080/callback"],
+      "grant_types": ["authorization_code", "refresh_token"],
+      "token_endpoint_auth_method": "none"
+    }
+    ```
+  </Step>
+  
+  <Step title="Client ID">
+    Receive `client_id` and use it for the authorization flow.
+  </Step>
+</Steps>
+
+## Troubleshooting
+
+### Browser Not Opening
+
+```
+Error: Failed to open browser
+```
+
+**Solution**: Manually open the URL printed in the terminal.
+
+### Authorization Timeout
+
+```
+Error: Authorization timeout after 120 seconds
+```
+
+**Solution**: Complete the authorization in your browser faster, or restart the login flow.
+
+### Invalid Client ID
+
+```
+Error: invalid_client - Client authentication failed
+```
+
+**Solution**: Verify your `--client-id` is correct and registered with the OAuth provider.
+
+### Token Expired
+
+```
+OAuth Status for api-server:
+  api-server:
+    Expiry: 2026-03-01T10:00:00.000Z (EXPIRED)
+```
+
+**Solution**: Re-run `login` to get a fresh token:
+
+```bash
+bunx oh-my-opencode mcp oauth login api-server \
+  --server-url https://api.example.com
+```
+
+### Permission Denied
+
+```
+Error: EACCES: permission denied, open '~/.config/opencode/mcp-oauth-tokens.json'
+```
+
+**Solution**: Fix file permissions:
+
+```bash
+chmod 600 ~/.config/opencode/mcp-oauth-tokens.json
+```
+
+## Security Best Practices
+
+<Warning>
+  **Never commit `mcp-oauth-tokens.json` to version control.** Add it to `.gitignore`:
+  
+  ```gitignore
+  .config/opencode/mcp-oauth-tokens.json
+  ```
+</Warning>
+
+1. **Token File Permissions**: Ensure tokens file is not world-readable:
+   ```bash
+   chmod 600 ~/.config/opencode/mcp-oauth-tokens.json
+   ```
+
+2. **Rotate Tokens Regularly**: Logout and login periodically to refresh credentials.
+
+3. **Scope Minimization**: Request only the scopes your MCP server needs:
+   ```bash
+   # ✓ Minimal scopes
+   --scopes read:data
+   
+   # ✗ Excessive scopes
+   --scopes read:data write:data delete:data admin:all
+   ```
+
+4. **Monitor Access**: Regularly check token status:
+   ```bash
+   bunx oh-my-opencode mcp oauth status
+   ```
+
+## Exit Codes
+
+- **0** - Command succeeded
+- **1** - Command failed (authentication error, invalid server, etc.)
+
+## Related Commands
+
+- [`install`](/cli/install) - Configure oh-my-opencode
+- [`doctor`](/cli/doctor) - Verify MCP server configuration
+- [`run`](/cli/run) - Execute sessions with MCP tools

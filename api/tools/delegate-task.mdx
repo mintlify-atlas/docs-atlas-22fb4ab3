@@ -1,0 +1,614 @@
+---
+title: "Delegate Task Tool"
+description: "Spawn subagents with category-based or direct agent selection"
+---
+
+## Overview
+
+The `task` tool enables multi-agent orchestration by delegating work to specialized subagents. Tasks can be executed synchronously (wait for result) or asynchronously (background execution).
+
+**Two Selection Modes:**
+
+1. **Category-based** - Choose a category (e.g., `visual-engineering`, `ultrabrain`) → System selects optimal model and spawns Sisyphus-Junior agent
+2. **Direct agent** - Specify agent type (e.g., `explore`, `librarian`) → System spawns that specific agent
+
+<Warning>
+  **CRITICAL**: You MUST provide EITHER `category` OR `subagent_type`. Omitting both will fail.
+</Warning>
+
+## Tool Parameters
+
+<ParamField path="category" type="string">
+  **REQUIRED if `subagent_type` not provided**
+  
+  Predefined category name. System chooses optimal model and spawns Sisyphus-Junior with category-specific instructions.
+  
+  Available categories: `visual-engineering`, `ultrabrain`, `deep`, `artistry`, `quick`, `unspecified-low`, `unspecified-high`, `writing`
+</ParamField>
+
+<ParamField path="subagent_type" type="string">
+  **REQUIRED if `category` not provided**
+  
+  Direct agent name: `explore`, `librarian`, `oracle`, `metis`, `momus`, `sisyphus-junior`
+  
+  Use for specialized agents. If both `category` and `subagent_type` provided, `category` takes precedence.
+</ParamField>
+
+<ParamField path="load_skills" type="array" required>
+  **ALWAYS REQUIRED**
+  
+  Skill names to inject into subagent. Pass `[]` if no skills needed.
+  
+  Examples: `["mintlify"]`, `["doc-author", "update-nav"]`, `[]`
+</ParamField>
+
+<ParamField path="description" type="string" required>
+  Short task description (3-5 words) for tracking and display
+  
+  Examples: "Fix type error", "Search patterns", "Write docs"
+</ParamField>
+
+<ParamField path="prompt" type="string" required>
+  Full detailed prompt for the subagent. **Must be in English.**
+  
+  Be explicit about:
+  - What to do (specific actions)
+  - What NOT to do (forbidden actions)
+  - Expected output (success criteria)
+</ParamField>
+
+<ParamField path="run_in_background" type="boolean" required>
+  Execution mode:
+  - `false` (default) - Synchronous: waits for completion, returns result directly
+  - `true` - Asynchronous: returns task_id immediately, task runs in background
+  
+  **Use background ONLY for:**
+  - Parallel exploration (5+ independent queries)
+  - Long-running analysis
+  - Non-blocking research
+</ParamField>
+
+<ParamField path="session_id" type="string">
+  Existing task session to continue (from previous `task` output)
+  
+  **When to use:**
+  - Task failed/incomplete → `session_id` with "fix: [issue]"
+  - Need follow-up on result → `session_id` with additional question
+  - Multi-turn conversation → always use `session_id` instead of new task
+  
+  **Benefits:**
+  - Full context preserved
+  - Saves tokens
+  - Maintains continuity
+</ParamField>
+
+<ParamField path="command" type="string">
+  The slash command that triggered this task (optional, for tracking)
+</ParamField>
+
+## Categories
+
+### visual-engineering
+
+**Best for**: Frontend, UI/UX, design, styling, animation
+
+**Model**: `google/gemini-3.1-pro` (high variant)
+
+**Behavior**:
+- Design-system-first workflow (MANDATORY)
+- Analyzes existing design tokens, components, patterns
+- Creates design system if none exists
+- Bold aesthetic choices
+- No hardcoded colors/spacing/typography
+
+**Example:**
+
+```typescript
+task(
+  category="visual-engineering",
+  load_skills=[],
+  description="Build user profile",
+  prompt="Create a user profile card component with avatar, name, bio, and action buttons. Follow existing design system.",
+  run_in_background=false
+)
+```
+
+### ultrabrain
+
+**Best for**: Deep logical reasoning, complex architecture, hard problems
+
+**Model**: `openai/gpt-5.4` (xhigh variant)
+
+**Behavior**:
+- Strategic advisor mindset
+- Searches codebase for existing patterns
+- Matches project code style
+- Bias toward simplicity
+- Readable code over clever tricks
+
+**Example:**
+
+```typescript
+task(
+  category="ultrabrain",
+  load_skills=[],
+  description="Optimize query",
+  prompt="The database query in src/api/users.ts is slow. Analyze the query, identify bottlenecks, and recommend optimizations. Provide clear reasoning.",
+  run_in_background=false
+)
+```
+
+<Note>
+  Give clear GOALS, not step-by-step instructions. Ultrabrain figures out HOW.
+</Note>
+
+### deep
+
+**Best for**: Goal-oriented autonomous problem-solving, hairy problems requiring deep understanding
+
+**Model**: `openai/gpt-5.3-codex` (medium variant)
+
+**Behavior**:
+- **Autonomous executor** - not interactive assistant
+- Explores extensively before acting (5-15 minutes normal)
+- Figures out HOW from GOAL
+- No clarifying questions
+- Comprehensive solutions over quick patches
+
+**Example:**
+
+```typescript
+task(
+  category="deep",
+  load_skills=[],
+  description="Fix memory leak",
+  prompt="Memory leak in background task manager causing crashes after 2 hours. Find root cause and fix it. Do not ask questions - explore, understand, fix.",
+  run_in_background=false
+)
+```
+
+### artistry
+
+**Best for**: Complex problems with unconventional, creative approaches
+
+**Model**: `google/gemini-3.1-pro` (high variant)
+
+**Behavior**:
+- Artistic genius mindset
+- Pushes beyond conventional boundaries
+- Unexpected twists, novel combinations
+- Rich detail, vivid expression
+- Deliberately breaks patterns for creative vision
+
+**Example:**
+
+```typescript
+task(
+  category="artistry",
+  load_skills=[],
+  description="Design CLI output",
+  prompt="Redesign the CLI output for background task status. Make it visually striking, informative, and delightful. Surprise me.",
+  run_in_background=false
+)
+```
+
+### quick
+
+**Best for**: Trivial tasks - single file changes, typo fixes, simple modifications
+
+**Model**: `anthropic/claude-haiku-4-5`
+
+**Behavior**:
+- Fast, focused, minimal overhead
+- No over-engineering
+- Simple solutions for simple problems
+
+<Warning>
+  **Limited Model Warning**: Quick category uses a less capable model. Your prompt MUST be exhaustively explicit:
+  
+  - **MUST DO**: List every required action as atomic steps
+  - **MUST NOT DO**: Explicitly forbid likely mistakes
+  - **EXPECTED OUTPUT**: Describe exact success criteria
+</Warning>
+
+**Example:**
+
+```typescript
+task(
+  category="quick",
+  load_skills=[],
+  description="Fix typo",
+  prompt=`
+TASK: Fix typo in src/app.ts line 42
+
+MUST DO:
+1. Read src/app.ts
+2. Replace "recieve" with "receive" on line 42
+3. Verify change applied
+
+MUST NOT DO:
+- Do NOT modify any other lines
+- Do NOT change formatting
+- Do NOT add comments
+
+EXPECTED OUTPUT:
+- Single line changed: line 42 typo fixed
+  `,
+  run_in_background=false
+)
+```
+
+### writing
+
+**Best for**: Documentation, prose, technical writing
+
+**Model**: `kimi-for-coding/k2p5`
+
+**Behavior**:
+- Clear, flowing prose
+- Appropriate tone and voice
+- Proper structure
+- **Anti-AI-slop rules** (NEVER em dashes, no filler phrases, natural contractions)
+
+**Example:**
+
+```typescript
+task(
+  category="writing",
+  load_skills=["doc-author"],
+  description="Write API docs",
+  prompt="Write comprehensive API documentation for the background task tools in api/tools/background-task.mdx. Include examples, parameters, output formats.",
+  run_in_background=false
+)
+```
+
+### unspecified-low / unspecified-high
+
+**Best for**: Tasks that don't fit other categories
+
+**Models**:
+- `unspecified-low`: `anthropic/claude-sonnet-4-6` (moderate effort)
+- `unspecified-high`: `anthropic/claude-opus-4-6` (max variant, substantial effort)
+
+**Selection Gate**:
+
+Before selecting unspecified:
+
+1. Task does NOT fit: quick, visual-engineering, ultrabrain, artistry, deep, writing
+2. Genuinely unclassifiable
+3. Choose `low` for contained scope, `high` for broad impact
+
+## Direct Agents
+
+### explore
+
+Codebase exploration and pattern discovery.
+
+```typescript
+task(
+  subagent_type="explore",
+  load_skills=[],
+  description="Find patterns",
+  prompt="Search src/tools/ for factory patterns. List all createXXX functions and their structure.",
+  run_in_background=true
+)
+```
+
+### librarian
+
+External documentation research.
+
+```typescript
+task(
+  subagent_type="librarian",
+  load_skills=[],
+  description="Research hooks",
+  prompt="Find best practices for React hooks from official docs and popular guides.",
+  run_in_background=true
+)
+```
+
+### oracle
+
+Question answering and explanation.
+
+```typescript
+task(
+  subagent_type="oracle",
+  load_skills=[],
+  description="Explain config",
+  prompt="Explain how the multi-level config system works in src/plugin-config.ts. Focus on merge behavior.",
+  run_in_background=false
+)
+```
+
+### metis
+
+Code review and analysis.
+
+```typescript
+task(
+  subagent_type="metis",
+  load_skills=[],
+  description="Review PR",
+  prompt="Review changes in src/tools/delegate-task/ for potential issues, performance concerns, or improvement opportunities.",
+  run_in_background=false
+)
+```
+
+### momus
+
+Plan critique and refinement.
+
+```typescript
+task(
+  subagent_type="momus",
+  load_skills=[],
+  description="Review plan",
+  prompt="Review the implementation plan for background task cancellation. Identify gaps, risks, and improvement opportunities.",
+  run_in_background=false
+)
+```
+
+## Execution Modes
+
+### Synchronous (default)
+
+```typescript
+const result = task(
+  category="ultrabrain",
+  load_skills=[],
+  description="Analyze query",
+  prompt="Analyze the slow database query in src/api/users.ts",
+  run_in_background=false
+)
+```
+
+**Behavior:**
+1. Create session
+2. Send prompt
+3. Wait for completion
+4. Return result directly
+
+**Use when:** You need the result immediately for next steps
+
+### Asynchronous (background)
+
+```typescript
+const result = task(
+  category="explore",
+  load_skills=[],
+  description="Search patterns",
+  prompt="Find all factory patterns in src/tools/",
+  run_in_background=true
+)
+```
+
+**Returns:**
+
+```
+Background task started: task_abc123
+
+[explore] Search patterns
+
+Monitor with: background_output(task_id="task_abc123")
+System will notify when complete.
+```
+
+**Behavior:**
+1. Register with BackgroundManager
+2. Create session
+3. Return task_id immediately
+4. Task runs asynchronously
+5. Notify parent when complete
+
+**Use when:**
+- Parallel exploration (5+ queries)
+- Long-running analysis
+- Non-blocking research
+
+## Session Continuation
+
+Resume an existing task session:
+
+```typescript
+// Initial task
+const result1 = task(
+  category="ultrabrain",
+  load_skills=[],
+  description="Analyze query",
+  prompt="Analyze the slow query in src/api/users.ts",
+  run_in_background=false
+)
+
+// Result includes session_id
+// session_id: "session_xyz789"
+
+// Continue conversation
+const result2 = task(
+  session_id="session_xyz789",
+  load_skills=[],
+  description="Implement fix",
+  prompt="Implement the optimization you recommended",
+  run_in_background=false
+)
+```
+
+**Benefits:**
+- Full context preserved
+- No need to repeat background
+- Saves tokens
+- Natural multi-turn dialogue
+
+## Model Selection
+
+Model priority (4-step resolution):
+
+1. **User override** - Explicit model in category config
+2. **Category default** - Built-in model for category
+3. **Provider fallback** - If model unavailable
+4. **System default** - OpenCode's default model
+
+**Example:**
+
+```typescript
+// Category: ultrabrain
+// Default model: openai/gpt-5.4 (xhigh)
+
+// User override in config:
+{
+  "categories": {
+    "ultrabrain": {
+      "model": "anthropic/claude-opus-4-6",
+      "variant": "max"
+    }
+  }
+}
+
+// Resolved: anthropic/claude-opus-4-6 (max)
+```
+
+## Skill Loading
+
+Skills inject specialized instructions:
+
+```typescript
+task(
+  category="writing",
+  load_skills=["mintlify", "doc-author"],
+  description="Write docs",
+  prompt="Write API documentation for LSP tools",
+  run_in_background=false
+)
+```
+
+**Process:**
+
+1. Resolve skill names → skill content
+2. Load skill SKILL.md files
+3. Inject into system prompt
+4. Subagent receives full skill instructions
+
+**Built-in skills:**
+- `mintlify` - Mintlify docs components
+- `doc-author` - Documentation writing
+- `update-nav` - docs.json navigation
+- `doc-reader` - External docs research
+
+## Output Formats
+
+### Sync Task Success
+
+```
+[ultrabrain] Analyze query
+
+Analysis:
+
+The query in src/api/users.ts:42 has 3 performance issues:
+
+1. N+1 query pattern
+   - Fetches users, then loops to fetch roles
+   - Solution: JOIN roles in single query
+
+2. Missing index on email column
+   - Full table scan on WHERE email = ?
+   - Solution: CREATE INDEX idx_users_email
+
+3. SELECT * returns unused columns
+   - 15 columns fetched, only 3 used
+   - Solution: SELECT id, name, email
+
+Recommended implementation:
+...
+
+Effort estimate: Medium (2-3 hours)
+```
+
+### Sync Task Error
+
+```
+[ultrabrain] Analyze query
+
+Error: File not found: src/api/users.ts
+
+Please verify the file path and try again.
+```
+
+### Background Task Started
+
+```
+Background task started: task_abc123
+
+[explore] Search patterns
+
+Monitor with: background_output(task_id="task_abc123")
+System will notify when complete.
+```
+
+### Session Continuation
+
+```
+[ultrabrain] Implement fix (continued)
+
+Implementing recommended optimizations...
+
+✓ Added JOIN for roles
+✓ Created index on email column  
+✓ Updated SELECT to specific columns
+
+Query execution time: 2.3s → 45ms (98% improvement)
+
+All tests passing.
+```
+
+## Common Patterns
+
+### Parallel Exploration
+
+```typescript
+// Launch multiple explorers
+task(category="explore", load_skills=[], description="Search backend", prompt="...", run_in_background=true)
+task(category="explore", load_skills=[], description="Search frontend", prompt="...", run_in_background=true)
+task(category="librarian", load_skills=[], description="Research docs", prompt="...", run_in_background=true)
+
+// System notifies when each completes
+// Retrieve results with background_output
+```
+
+### Multi-Turn Problem Solving
+
+```typescript
+// 1. Analyze
+const analysis = task(category="ultrabrain", load_skills=[], description="Analyze", prompt="Analyze problem", run_in_background=false)
+// Returns: session_id="session_123"
+
+// 2. Implement
+const implementation = task(session_id="session_123", load_skills=[], description="Implement", prompt="Implement solution", run_in_background=false)
+// Returns: session_id="session_123"
+
+// 3. Test
+const test = task(session_id="session_123", load_skills=[], description="Test", prompt="Run tests", run_in_background=false)
+```
+
+### Skill-Enhanced Delegation
+
+```typescript
+task(
+  category="writing",
+  load_skills=["mintlify", "doc-author", "update-nav"],
+  description="Write API docs",
+  prompt="Create comprehensive API documentation for the new tools",
+  run_in_background=false
+)
+```
+
+## Notes
+
+- Prompts must be in English
+- Always pass `load_skills` (use `[]` if none needed)
+- Category takes precedence over `subagent_type` if both provided
+- Background tasks limited to 5 per model/provider
+- Session continuation preserves full context
+- Subagents have full tool access (Read, Write, Bash, etc.)
+- Nested delegation allowed (subagents can spawn subagents)
+- Model fallback chain ensures task runs even if preferred model unavailable

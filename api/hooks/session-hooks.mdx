@@ -1,0 +1,554 @@
+---
+title: "Session Hooks"
+description: "Lifecycle hooks for session management, error recovery, and agent behavior"
+---
+
+## Overview
+
+Session hooks handle the lifecycle of chat sessions, from creation to completion. They manage context windows, model fallbacks, error recovery, and agent-specific behaviors. These 24 hooks form the foundation of Oh My OpenAgent's intelligent session management.
+
+## Hook Events
+
+Session hooks primarily respond to these events:
+- `session.created` - When a new session is created
+- `session.idle` - When the session is waiting for input
+- `session.error` - When an error occurs during execution
+- `session.deleted` - When a session is removed
+- `chat.message` - Before sending user/assistant messages
+- `chat.params` - Before model parameters are applied
+- `message.updated` - When message content changes
+
+## Context Management Hooks
+
+### contextWindowMonitor
+
+Tracks context window usage and injects warnings when approaching the token limit.
+
+<ParamField path="threshold" type="number" default="0.70">
+  Percentage of context window that triggers a warning (70% by default)
+</ParamField>
+
+**Events:** `tool.execute.after`, `message.updated`, `event`
+
+**Example behavior:**
+```typescript
+// Monitors token usage from message.updated events
+if (actualUsagePercentage >= 0.70 && !remindedSessions.has(sessionID)) {
+  output.output += `\n\n<SYSTEM_DIRECTIVE type="context-window-monitor">
+  You are using a ${limitTokens}-token context window.
+  You still have context remaining - do NOT rush or skip tasks.
+  Complete your work thoroughly and methodically.
+  [Context Status: ${usedPct}% used (${usedTokens}/${limitTokens} tokens), ${remainingPct}% remaining]`
+}
+```
+
+**Configuration:**
+```jsonc
+// Disable via disabled_hooks
+"disabled_hooks": ["context-window-monitor"]
+```
+
+---
+
+### preemptiveCompaction
+
+Triggers compaction before reaching the hard context limit.
+
+**Events:** `session.idle`
+
+**Requires:** `experimental.preemptive_compaction` flag
+
+**Configuration:**
+```jsonc
+"experimental": {
+  "preemptive_compaction": true
+}
+```
+
+---
+
+## Error Recovery Hooks
+
+### sessionRecovery
+
+Automatically recovers from session errors like API failures, malformed messages, and provider issues.
+
+**Events:** `session.error`
+
+**Recovery strategies:**
+- Detects error type from error messages
+- Strips invalid thinking blocks
+- Repairs empty content messages
+- Handles unavailable tool errors
+- Fixes thinking block ordering issues
+
+**Hook signature:**
+```typescript
+createSessionRecoveryHook(
+  ctx: PluginContext,
+  options: { experimental?: ExperimentalConfig }
+)
+```
+
+**Callbacks:**
+```typescript
+// Other hooks can register callbacks when recovery happens
+sessionRecovery.setOnAbortCallback((sessionID: string) => {
+  // Called when session abort is detected
+})
+
+sessionRecovery.setOnRecoveryCompleteCallback((sessionID: string) => {
+  // Called after successful recovery
+})
+```
+
+---
+
+### anthropicContextWindowLimitRecovery
+
+Multi-strategy recovery when Anthropic models hit context limits.
+
+**Events:** `session.error`
+
+**Strategies:**
+1. Truncation - Remove oldest messages
+2. Compaction - Summarize conversation history
+3. Summarization - AI-powered context compression
+
+**Configuration:**
+```jsonc
+"experimental": {
+  "anthropic_context_window_recovery": true
+}
+```
+
+---
+
+### editErrorRecovery
+
+Retries failed Edit tool calls with corrected parameters.
+
+**Events:** `tool.execute.after`
+
+**Recovers from:**
+- "oldString not found" errors
+- "found multiple times" errors
+- File encoding issues
+
+---
+
+## Model Management Hooks
+
+### modelFallback
+
+Automatically switches models when the current model fails.
+
+**Events:** `chat.params`, `session.error`
+
+**Hook signature:**
+```typescript
+createModelFallbackHook({
+  toast: (params: { title: string; message: string; variant?: string }) => Promise<void>,
+  onApplied?: (input: { sessionID: string; providerID: string; modelID: string; variant?: string }) => Promise<void>
+})
+```
+
+**Fallback chain:**
+```
+Claude 3.5 Sonnet → Claude 3 Opus → GPT-4 → Gemini → Copilot → OpenCode Zen
+```
+
+**Configuration:**
+```jsonc
+"model_fallback": true  // Enable/disable globally
+```
+
+**Disable hook:**
+```jsonc
+"disabled_hooks": ["model-fallback"]
+```
+
+---
+
+### runtimeFallback
+
+Auto-switches models on API provider errors (rate limits, outages).
+
+**Events:** `session.error`, `event`
+
+**Hook signature:**
+```typescript
+createRuntimeFallbackHook(
+  ctx: PluginContext,
+  options: {
+    config: RuntimeFallbackConfig,
+    pluginConfig: OhMyOpenCodeConfig
+  }
+)
+```
+
+**Configuration:**
+```jsonc
+"runtime_fallback": {
+  "enabled": true,
+  "max_retries": 3,
+  "cooldown_ms": 5000
+}
+```
+
+**Disposable:** Implements `dispose()` for cleanup.
+
+---
+
+### thinkMode
+
+Dynamically switches to extended thinking mode when user requests it.
+
+**Events:** `chat.message`, `event`
+
+**Trigger patterns:**
+- Keywords: "think", "thinking", "reason", "reasoning"
+- Detected in user message via `detectThinkKeyword()`
+
+**Hook signature:**
+```typescript
+createThinkModeHook(): {
+  "chat.message": (input: {
+    sessionID: string
+    model?: { providerID: string; modelID: string }
+  }, output: {
+    message: Record<string, unknown>
+    parts: Array<{ type: string; text?: string }>
+  }) => Promise<void>
+  event: (event: { type: string; properties?: unknown }) => Promise<void>
+}
+```
+
+**Behavior:**
+```typescript
+if (detectThinkKeyword(promptText) && !output.message.variant) {
+  output.message.variant = "high"  // Switch to extended thinking
+}
+```
+
+---
+
+### anthropicEffort
+
+Adjusts Anthropic reasoning effort level based on context.
+
+**Events:** `chat.params`
+
+**Configuration:**
+```jsonc
+"agents": {
+  "sisyphus": {
+    "reasoningEffort": "medium"  // low | medium | high
+  }
+}
+```
+
+---
+
+## Agent Restriction Hooks
+
+### noSisyphusGpt
+
+Blocks Sisyphus agent from using GPT models (shows toast warning).
+
+**Events:** `chat.message`
+
+**Rationale:** Sisyphus is optimized for Claude models. GPT performance may be degraded.
+
+**Hook behavior:**
+```typescript
+// Detects Sisyphus + GPT combination
+if (agentName === "sisyphus" && modelID.includes("gpt")) {
+  await ctx.client.tui.showToast({
+    body: {
+      title: "Model not recommended",
+      message: "Sisyphus works best with Claude models",
+      variant: "warning"
+    }
+  })
+}
+```
+
+---
+
+### noHephaestusNonGpt
+
+Blocks Hephaestus agent from using non-GPT models.
+
+**Events:** `chat.message`
+
+**Configuration:**
+```jsonc
+"agents": {
+  "hephaestus": {
+    "allow_non_gpt_model": false  // Strict enforcement
+  }
+}
+```
+
+**Rationale:** Hephaestus code generation is optimized for GPT-4.
+
+---
+
+## Lifecycle Hooks
+
+### sessionNotification
+
+Sends OS notifications when sessions complete or become idle.
+
+**Events:** `session.idle`, `event`
+
+**Configuration:**
+```jsonc
+"notification": {
+  "force_enable": false  // Override external notification plugins
+}
+```
+
+**Conflict detection:** Automatically disables if other notification plugins are detected (e.g., `opencode-notifications`).
+
+---
+
+### autoUpdateChecker
+
+Checks npm for plugin updates on session creation.
+
+**Events:** `session.created`
+
+**Configuration:**
+```jsonc
+"auto_update": true,  // Enable/disable update checks
+"disabled_hooks": ["startup-toast"]  // Disable startup toast separately
+```
+
+**Hook options:**
+```typescript
+createAutoUpdateCheckerHook(ctx, {
+  showStartupToast: boolean,
+  isSisyphusEnabled: boolean,
+  autoUpdate: boolean
+})
+```
+
+---
+
+## Tool Integration Hooks
+
+### interactiveBashSession
+
+Manages tmux sessions for interactive bash commands.
+
+**Events:** `tool.execute.before`, `tool.execute.after`
+
+**Configuration:**
+```jsonc
+"tmux": {
+  "enabled": true,
+  "session_name": "opencode",
+  "layout": "main-vertical"
+}
+```
+
+**Tracked tools:** `bash`, `shell`, `command`
+
+---
+
+### questionLabelTruncator
+
+Truncates long question labels in task delegation.
+
+**Events:** `tool.execute.before`
+
+**Behavior:**
+```typescript
+if (input.tool === "delegate_task" && args.question?.length > 200) {
+  args.question = args.question.slice(0, 200) + "..."
+}
+```
+
+---
+
+## Delegation Hooks
+
+### delegateTaskRetry
+
+Retries failed task delegations with enhanced prompts.
+
+**Events:** `tool.execute.after`
+
+**Configuration:**
+```jsonc
+"experimental": {
+  "delegate_task_retry": true
+}
+```
+
+---
+
+### delegateTaskEnglishDirective
+
+Injects English language directive into task delegation prompts.
+
+**Events:** `tool.execute.before`
+
+**Behavior:** Ensures subagents respond in English regardless of user language.
+
+---
+
+## Mode & Behavior Hooks
+
+### ralphLoop
+
+Self-referential development loop for iterative tasks.
+
+**Events:** `event` (session.idle, session.error, session.deleted)
+
+**Hook signature:**
+```typescript
+interface RalphLoopHook {
+  event: (input: { event: { type: string; properties?: unknown } }) => Promise<void>
+  startLoop: (sessionID: string, prompt: string, options?: {
+    maxIterations?: number
+    completionPromise?: string
+    messageCountAtStart?: number
+    ultrawork?: boolean
+    strategy?: "reset" | "continue"
+  }) => boolean
+  cancelLoop: (sessionID: string) => boolean
+  getState: () => RalphLoopState | null
+}
+```
+
+**Configuration:**
+```jsonc
+"ralph_loop": {
+  "max_iterations": 100,
+  "state_dir": ".sisyphus"
+}
+```
+
+**Loop detection:** Scans session output for `<promise>DONE</promise>` to auto-terminate.
+
+**State persistence:** `.sisyphus/ralph-loop.local.md`
+
+---
+
+### agentUsageReminder
+
+Reminds users about available agents and their capabilities.
+
+**Events:** `chat.message`
+
+**Trigger:** First message in a session
+
+---
+
+### nonInteractiveEnv
+
+Adjusts behavior for non-interactive environments (e.g., `oh-my-opencode run`).
+
+**Events:** `chat.message`
+
+**Detection:** Checks for TTY availability
+
+---
+
+## Agent-Specific Hooks
+
+### prometheusMdOnly
+
+Enforces markdown-only writes for Prometheus (planning agent).
+
+**Events:** `tool.execute.before`
+
+**Behavior:**
+```typescript
+if (agentName === "prometheus" && tool === "write" && !filePath.endsWith(".md")) {
+  throw new Error("Prometheus can only write .md files")
+}
+```
+
+---
+
+### sisyphusJuniorNotepad
+
+Injects notepad context for Sisyphus Junior subagent.
+
+**Events:** `chat.message`
+
+**Notepad path:** `.sisyphus/sisyphus-junior-notepad.md`
+
+---
+
+### startWork
+
+Handles `/start-work` command for Sisyphus work sessions.
+
+**Events:** `chat.message`
+
+**Configuration:**
+```jsonc
+"start_work": {
+  "auto_commit": true  // Auto-commit changes before starting
+}
+```
+
+**Features:**
+- Git worktree detection
+- Auto-commit pending changes
+- Session persistence
+
+---
+
+### taskResumeInfo
+
+Injects context when resuming cancelled tasks.
+
+**Events:** `chat.message`
+
+**Behavior:** Adds task history and context to resumed sessions.
+
+---
+
+## Disabling Hooks
+
+All session hooks can be disabled globally:
+
+```jsonc
+"disabled_hooks": [
+  "context-window-monitor",
+  "model-fallback",
+  "think-mode",
+  "ralph-loop",
+  "session-notification"
+]
+```
+
+Or configure individual hook behavior:
+
+```jsonc
+"model_fallback": false,  // Disable model fallback
+"auto_update": false,     // Disable update checker
+"notification": {
+  "force_enable": true     // Override conflict detection
+}
+```
+
+## See Also
+
+<CardGroup cols={3}>
+  <Card title="Tool Guard Hooks" icon="shield" href="/api/hooks/tool-guard-hooks">
+    Pre/post tool execution hooks
+  </Card>
+  <Card title="Transform Hooks" icon="wand-magic-sparkles" href="/api/hooks/transform-hooks">
+    Message transformation hooks
+  </Card>
+  <Card title="Continuation Hooks" icon="repeat" href="/api/hooks/continuation-hooks">
+    Loop and boulder continuation hooks
+  </Card>
+</CardGroup>

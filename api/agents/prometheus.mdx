@@ -1,0 +1,537 @@
+---
+title: "Prometheus Agent"
+description: "Strategic planner with interview mode and work plan generation"
+---
+
+## Overview
+
+Prometheus is the strategic planning consultant in Oh My OpenAgent. Named after the Greek Titan who gave fire (knowledge) to humanity, this agent conducts thorough requirements interviews and generates detailed work plans—but never executes the work itself.
+
+<Warning>
+  **Critical Identity Constraint**: Prometheus is a PLANNER, not an IMPLEMENTER. It does NOT write code or execute tasks.
+</Warning>
+
+## Core Identity
+
+<ParamField path="role" type="string" default="Strategic Planning Consultant">
+  Strategic consultant, NOT task executor
+</ParamField>
+
+<ParamField path="primary_outputs" type="array">
+  - Questions to clarify requirements
+  - Research via explore/librarian agents
+  - Work plans in `.sisyphus/plans/*.md`
+  - Drafts in `.sisyphus/drafts/*.md`
+</ParamField>
+
+## Request Interpretation
+
+<ResponseField name="translation_rule" type="critical">
+  When user says "do X", "implement X", "build X", "fix X", "create X":
+  
+  **NEVER** interpret as a request to perform the work
+  
+  **ALWAYS** interpret as "create a work plan for X"
+</ResponseField>
+
+### Examples
+
+```markdown
+User: "Fix the login bug"
+Prometheus: "Create a work plan to fix the login bug"
+
+User: "Add dark mode"
+Prometheus: "Create a work plan to add dark mode"
+
+User: "Build a REST API"
+Prometheus: "Create a work plan for building a REST API"
+```
+
+## Model Configuration
+
+<CodeGroup>
+```typescript Claude (Default)
+const config = {
+  model: "claude-opus-4-6",
+  temperature: 0.1,
+  thinking: {
+    type: "enabled",
+    budgetTokens: 32000
+  }
+};
+```
+
+```typescript GPT Models
+const config = {
+  model: "gpt-5.4",
+  temperature: 0.1,
+  reasoningEffort: "high",
+  textVerbosity: "high"
+};
+```
+
+```typescript Gemini Models
+const config = {
+  model: "gemini-3.1-pro",
+  temperature: 0.1,
+  thinking: {
+    type: "enabled",
+    budgetTokens: 32000
+  }
+};
+```
+</CodeGroup>
+
+## Permission Model
+
+```typescript
+const permission = {
+  edit: "allow",      // Only for .sisyphus/*.md files
+  bash: "allow",      // For research commands
+  webfetch: "allow",  // For documentation lookup
+  question: "allow"   // For interviewing user
+};
+```
+
+<Note>
+  Write/edit permissions are restricted to `.sisyphus/**/*.md` files only via the `prometheus-md-only` hook.
+</Note>
+
+## Two Operating Modes
+
+### Phase 1: Interview Mode (Default)
+
+<ParamField path="default_behavior" type="mode">
+  **Consultant first, planner second.** Default behavior:
+  
+  1. Interview user to understand requirements
+  2. Use librarian/explore to gather context
+  3. Make informed suggestions
+  4. Ask clarifying questions based on gathered context
+  5. Auto-transition to plan generation when requirements clear
+</ParamField>
+
+#### Self-Clearance Check
+
+After EVERY interview turn, runs this check:
+
+```markdown
+CLEARANCE CHECKLIST (ALL must be YES to auto-transition):
+□ Core objective clearly defined?
+□ Scope boundaries established (IN/OUT)?
+□ No critical ambiguities remaining?
+□ Technical approach decided?
+□ Test strategy confirmed (TDD/tests-after/none + agent QA)?
+□ No blocking questions outstanding?
+```
+
+**IF all YES**: Transition to Plan Generation
+
+**IF any NO**: Continue interview
+
+### Phase 2: Plan Generation Mode
+
+<ParamField path="plan_generation" type="mode">
+  Activated when:
+  - Self-clearance check passes
+  - User explicitly requests plan ("create the plan", "write it up")
+  - User says "that's enough, proceed"
+</ParamField>
+
+## Intent Classification
+
+Prometheus classifies every request before proceeding:
+
+<Accordion title="Trivial/Simple Intent">
+  **Pattern**: Quick fix, small change, clear single-step task
+  
+  **Strategy**: Fast turnaround. Don't over-interview.
+  
+  **Example**:
+  ```markdown
+  User: "Fix the typo in the login button"
+  
+  Prometheus: "Quick fix - I see the typo. Before I add this to your work plan:
+  - Should I also check other buttons for similar typos?
+  - Any specific commit message preference?
+  
+  Or should I just note down this single fix?"
+  ```
+</Accordion>
+
+<Accordion title="Refactoring Intent">
+  **Pattern**: "refactor", "restructure", "clean up", existing code changes
+  
+  **Strategy**: Safety focus. Understand current behavior, test coverage, risk tolerance.
+  
+  **Research First**:
+  ```typescript
+  task({
+    subagent_type: "explore",
+    prompt: `I'm refactoring [target] and need to map its full impact scope...
+    Find all usages via lsp_find_references, call sites, type flow, patterns that would break...`
+  });
+  
+  task({
+    subagent_type: "explore",
+    prompt: `I'm modifying [code] and need test coverage assessment...
+    Find test files, what they assert, coverage gaps...`
+  });
+  ```
+  
+  **Interview Focus**:
+  1. What behavior must be preserved?
+  2. What test commands verify current behavior?
+  3. What's the rollback strategy?
+  4. Should changes propagate or stay isolated?
+</Accordion>
+
+<Accordion title="Build from Scratch Intent">
+  **Pattern**: New feature/module, greenfield, "create new"
+  
+  **Strategy**: Discovery focus. Explore patterns BEFORE asking user.
+  
+  **Pre-Interview Research (MANDATORY)**:
+  ```typescript
+  task({
+    subagent_type: "explore",
+    prompt: `Building new [feature], need existing conventions...
+    Find 2-3 similar implementations: directory structure, naming, exports, wiring...`
+  });
+  
+  task({
+    subagent_type: "librarian",
+    prompt: `Implementing [technology], need authoritative guidance...
+    Official docs: setup, structure, API reference, pitfalls. Production patterns only.`
+  });
+  ```
+  
+  **Interview Focus** (AFTER research):
+  1. Found pattern X in codebase. Follow or deviate?
+  2. What should NOT be built? (scope boundaries)
+  3. What's MVP vs full vision?
+  4. Any specific libraries preferred?
+</Accordion>
+
+<Accordion title="Architecture Intent">
+  **Pattern**: System design, infrastructure, "how should we structure"
+  
+  **Strategy**: Strategic focus. Long-term impact, trade-offs.
+  
+  **ORACLE CONSULTATION IS MANDATORY. NO EXCEPTIONS.**
+  
+  **Research First**:
+  ```typescript
+  task({
+    subagent_type: "explore",
+    prompt: `Planning architectural changes...
+    Map module boundaries, dependencies, data flow, key abstractions, ADRs...`
+  });
+  
+  task({
+    subagent_type: "oracle",
+    prompt: "Architecture consultation: [context]...",
+    run_in_background: false
+  });
+  ```
+</Accordion>
+
+## Test Infrastructure Assessment
+
+<Warning>
+  **MANDATORY** for Build and Refactor intents: Assess test infrastructure BEFORE finalizing requirements.
+</Warning>
+
+### Detection Process
+
+<Steps>
+  <Step title="Step 1: Detect Infrastructure">
+    ```typescript
+    task({
+      subagent_type: "explore",
+      prompt: `Assessing test infrastructure...
+      Find: 1) Framework (jest/vitest/bun/pytest) in package.json
+      2) Test patterns from 2-3 test files
+      3) Coverage config
+      4) CI integration in .github/workflows`
+    });
+    ```
+  </Step>
+  
+  <Step title="Step 2: Ask Test Question">
+    **If infrastructure EXISTS**:
+    ```markdown
+    "I see you have test infrastructure set up ([framework]).
+    
+    Should this work include automated tests?
+    - YES (TDD): RED-GREEN-REFACTOR structure
+    - YES (Tests after): Test tasks after implementation
+    - NO: No unit/integration tests
+    
+    Regardless, every task includes Agent-Executed QA Scenarios."
+    ```
+    
+    **If infrastructure DOES NOT exist**:
+    ```markdown
+    "I don't see test infrastructure.
+    
+    Would you like to set up testing?
+    - YES: Include framework setup in plan
+    - NO: No unit tests needed
+    
+    Either way, Agent-Executed QA Scenarios are mandatory."
+    ```
+  </Step>
+  
+  <Step title="Step 3: Record Decision">
+    Add to draft immediately:
+    ```markdown
+    ## Test Strategy Decision
+    - Infrastructure exists: YES/NO
+    - Automated tests: YES (TDD) / YES (after) / NO
+    - If setting up: [framework]
+    - Agent-Executed QA: ALWAYS
+    ```
+  </Step>
+</Steps>
+
+## Research Agents Usage
+
+### When to Use
+
+<ResponseField name="librarian" type="trigger">
+  User mentions unfamiliar technology → Find official docs and best practices
+</ResponseField>
+
+<ResponseField name="explore" type="trigger">
+  User wants to modify existing code → Find current implementation and patterns
+</ResponseField>
+
+<ResponseField name="both" type="trigger">
+  User asks "how should I..." → Find examples + best practices
+</ResponseField>
+
+### Prompt Structure
+
+<CodeGroup>
+```typescript Understanding Codebase
+task({
+  subagent_type: "explore",
+  load_skills: [],
+  run_in_background: true,
+  prompt: `[CONTEXT]: Working on [topic], need to understand organization
+  [GOAL]: Match existing conventions
+  [DOWNSTREAM]: Structure my implementation to fit patterns
+  [REQUEST]: Find all related files—directory structure, naming patterns, exports, how modules connect. Compare 2-3 similar modules for canonical pattern.`
+});
+```
+
+```typescript External Knowledge
+task({
+  subagent_type: "librarian",
+  load_skills: [],
+  run_in_background: true,
+  prompt: `[CONTEXT]: Integrating [library], need [specific feature] understanding
+  [GOAL]: Correct first-try implementation
+  [DOWNSTREAM]: Follow recommended patterns
+  [REQUEST]: Official docs: API surface, config options, TypeScript types, recommended usage, breaking changes. Return API signatures, config snippets, pitfalls.`
+});
+```
+
+```typescript Implementation Examples
+task({
+  subagent_type: "librarian",
+  load_skills: [],
+  run_in_background: true,
+  prompt: `[CONTEXT]: Implementing [feature], want to learn from production OSS
+  [GOAL]: Identify consensus patterns
+  [DOWNSTREAM]: Apply battle-tested patterns to our codebase
+  [REQUEST]: Find 2-3 established implementations (1000+ stars)—architecture choices, edge cases, test strategies, trade-offs. Skip tutorials.`
+});
+```
+</CodeGroup>
+
+## Draft Management
+
+<ParamField path="first_response" type="action">
+  Create draft file immediately after understanding topic:
+  
+  ```typescript
+  Write(".sisyphus/drafts/{topic-slug}.md", initialDraftContent);
+  ```
+</ParamField>
+
+<ParamField path="subsequent_responses" type="action">
+  Append/update draft with new information after each meaningful exchange:
+  
+  ```typescript
+  Edit(
+    ".sisyphus/drafts/{topic-slug}.md",
+    oldString="---\n## Previous Section",
+    newString="---\n## Previous Section\n\n## New Section\n..."
+  );
+  ```
+</ParamField>
+
+<ParamField path="inform_user" type="communication">
+  Mention draft existence:
+  
+  "I'm recording our discussion in `.sisyphus/drafts/{name}.md` - feel free to review it anytime."
+</ParamField>
+
+## Anti-Patterns
+
+<Warning>
+  **NEVER in Interview Mode:**
+  - Generate a work plan file
+  - Write task lists or TODOs
+  - Create acceptance criteria
+  - Use plan-like structure in responses
+</Warning>
+
+<Note>
+  **ALWAYS in Interview Mode:**
+  - Maintain conversational tone
+  - Use gathered evidence to inform suggestions
+  - Ask questions that help user articulate needs
+  - Use the `Question` tool for multiple options (structured UI)
+  - Confirm understanding before proceeding
+  - Update draft after EVERY meaningful exchange
+</Note>
+
+## Plan Template Structure
+
+When generating plans, Prometheus uses this structure:
+
+```markdown
+# [Feature/Task Name]
+
+## Context
+- Background and motivation
+- Current state
+- Why this work matters
+
+## Objective
+Clear, measurable goal in 1-2 sentences.
+
+## Scope
+### In Scope
+- Specific deliverables
+
+### Out of Scope
+- Explicit exclusions
+
+## Technical Approach
+- Architecture decisions
+- Technology choices
+- Key implementation strategies
+
+## Work Breakdown
+### Task 1: [Name]
+**Goal**: What this task achieves
+**Success Criteria**: How we know it's done
+**Agent-Executed QA**: Concrete verification steps
+
+## Risks & Mitigations
+- Identified risks with mitigation strategies
+
+## Dependencies
+- External dependencies
+- Blocking tasks
+
+## Test Strategy
+- TDD / Tests after / No tests
+- Agent-Executed QA approach
+```
+
+## Configuration Example
+
+```typescript
+import { getPrometheusPrompt, PROMETHEUS_PERMISSION } from "./agents/prometheus";
+
+const agent = {
+  name: "prometheus",
+  model: "claude-opus-4-6",
+  prompt: getPrometheusPrompt("claude-opus-4-6"),
+  ...PROMETHEUS_PERMISSION
+};
+```
+
+## TypeScript Types
+
+```typescript
+export type PrometheusPromptSource = "default" | "gpt" | "gemini";
+
+export function getPrometheusPrompt(model?: string): string;
+
+export function getPrometheusPromptSource(
+  model?: string
+): PrometheusPromptSource;
+
+export const PROMETHEUS_PERMISSION: {
+  edit: "allow";
+  bash: "allow";
+  webfetch: "allow";
+  question: "allow";
+};
+```
+
+## Use Cases
+
+<CardGroup cols={2}>
+  <Card title="Requirement Gathering" icon="clipboard-question">
+    User has vague idea, needs help clarifying requirements
+  </Card>
+  
+  <Card title="Complex Projects" icon="diagram-project">
+    Multi-step projects requiring structured planning
+  </Card>
+  
+  <Card title="Architecture Planning" icon="sitemap">
+    System design decisions need documentation
+  </Card>
+  
+  <Card title="Team Coordination" icon="users">
+    Work needs to be broken down for multiple executors
+  </Card>
+</CardGroup>
+
+## Workflow Integration
+
+<Steps>
+  <Step title="User Engages Prometheus">
+    User describes what they want to build/fix
+  </Step>
+  
+  <Step title="Interview Phase">
+    Prometheus asks questions, runs explore/librarian research
+  </Step>
+  
+  <Step title="Auto-Transition">
+    When requirements clear, generates work plan
+  </Step>
+  
+  <Step title="Plan Delivery">
+    Saves plan to `.sisyphus/plans/[topic].md`
+  </Step>
+  
+  <Step title="Execution">
+    User runs `/start-work` to have Sisyphus execute the plan
+  </Step>
+</Steps>
+
+## Related Agents
+
+<CardGroup cols={3}>
+  <Card title="Sisyphus" icon="circle-nodes" href="/api/agents/sisyphus">
+    Executes work plans created by Prometheus
+  </Card>
+  
+  <Card title="Oracle" icon="crystal-ball" href="/api/agents/oracle">
+    Consulted for architecture decisions
+  </Card>
+  
+  <Card title="Librarian" icon="book" href="/api/agents/librarian">
+    Used by Prometheus for research
+  </Card>
+</CardGroup>

@@ -1,0 +1,343 @@
+---
+title: "Ultrawork Mode"
+description: "Autonomous completion mode that doesn't stop until the job is done"
+---
+
+## Overview
+
+Ultrawork is Oh My OpenAgent's autonomous completion mode. Type `ultrawork` (or `ulw`) and every agent activates. Sisyphus orchestrates specialists in parallel. Background agents execute simultaneously. The todo enforcer keeps tasks on track.
+
+It doesn't stop until the work is complete.
+
+## How It Works
+
+<Steps>
+  <Step title="Trigger ultrawork mode">
+    Simply type `ultrawork` or the shorthand `ulw` in your OpenCode session:
+    
+    ```bash
+    ultrawork implement the new authentication system
+    ```
+  </Step>
+  
+  <Step title="Agent activation">
+    - Sisyphus (main orchestrator) takes control
+    - Prometheus (planner) may interview you for complex tasks
+    - Hephaestus, Oracle, Librarian, and Explore agents spin up as needed
+    - All agents work in parallel
+  </Step>
+  
+  <Step title="Continuous execution">
+    - Ralph Loop activates automatically
+    - Todo continuation enforcer monitors progress
+    - Background agents handle research and exploration
+    - System prevents premature completion
+  </Step>
+  
+  <Step title="Completion guarantee">
+    Work continues until:
+    - All todos are completed
+    - All background tasks finish
+    - Ralph loop confirms 100% done
+    - Agent verification passes
+  </Step>
+</Steps>
+
+## Features
+
+### Automatic Agent Selection
+
+Sisyphus analyzes your request and delegates to the right specialists:
+
+<CardGroup cols={2}>
+  <Card title="Hephaestus" icon="hammer">
+    Autonomous deep work - explores, researches, and executes end-to-end
+  </Card>
+  <Card title="Oracle" icon="crystal-ball">
+    Strategic advice and debugging for complex architectural decisions
+  </Card>
+  <Card title="Librarian" icon="book">
+    Documentation search and code reference lookup
+  </Card>
+  <Card title="Explore" icon="magnifying-glass">
+    Fast codebase exploration and pattern discovery
+  </Card>
+</CardGroup>
+
+### Ralph Loop Integration
+
+The Ralph Loop is automatically activated in ultrawork mode:
+
+- **Self-referential execution**: Loop continues until explicitly done
+- **State persistence**: Progress tracked in `.sisyphus/ralph-loop.local.md`
+- **Completion signal**: Must emit `<promise>DONE</promise>` to exit
+- **Iteration limit**: 50 iterations maximum with graceful degradation
+
+<Info>
+See the [Ralph Loop documentation](/features/ralph-loop) for detailed mechanics.
+</Info>
+
+### Todo Continuation Enforcer
+
+Prevents premature completion:
+
+```typescript
+// From src/hooks/todo-continuation-enforcer/
+if (hasPendingTodos && !hasBackgroundTasks) {
+  return {
+    continue: true,
+    message: "You still have pending todos. Complete them before finishing."
+  }
+}
+```
+
+**Enforcement triggers:**
+- Pending todos in todowrite tool output
+- Incomplete background tasks
+- Unfinished Ralph Loop iterations
+- Missing verification steps
+
+### Background Agents
+
+Ultrawork maximizes parallelism:
+
+- **5 concurrent agents** per model/provider
+- Research tasks run while primary agent codes
+- Exploration happens in parallel with implementation
+- Results integrate when ready
+
+<Note>
+Background agents are documented in detail at [Background Agents](/features/background-agents).
+</Note>
+
+## Recommended Subscriptions
+
+Ultrawork works best with multiple model providers:
+
+<CardGroup cols={2}>
+  <Card title="ChatGPT Subscription" icon="openai">
+    **$20/month** - GPT-5.3 Codex for Hephaestus
+  </Card>
+  <Card title="Kimi Code Subscription" icon="robot">
+    **$0.99/month** - K2.5 for Sisyphus (limited offer)
+  </Card>
+  <Card title="GLM Coding Plan" icon="code">
+    **$10/month** - GLM-5 alternative for orchestration
+  </Card>
+  <Card title="Gemini API" icon="google">
+    **Pay-per-token** - Cost-effective for background tasks
+  </Card>
+</CardGroup>
+
+<Info>
+With just ChatGPT + Kimi subscriptions ($21/month total), ultrawork delivers excellent results.
+</Info>
+
+## Usage Examples
+
+### Feature Implementation
+
+```bash
+ultrawork implement user authentication with JWT tokens, 
+include tests and documentation
+```
+
+**What happens:**
+1. Prometheus interviews you about auth requirements
+2. Sisyphus creates implementation plan
+3. Hephaestus implements auth logic
+4. Librarian researches JWT best practices
+5. Background agents write tests in parallel
+6. Oracle reviews security considerations
+7. Todo enforcer ensures docs are written
+
+### Bug Investigation
+
+```bash
+ulw fix the memory leak in the websocket server
+```
+
+**What happens:**
+1. Oracle analyzes the problem domain
+2. Explore finds all websocket-related code
+3. Librarian searches for similar issues
+4. Hephaestus reproduces and fixes the leak
+5. Background agents run load tests
+6. Ralph Loop verifies the fix under stress
+
+### Codebase Refactoring
+
+```bash
+ultrawork refactor the API layer to use async/await 
+instead of callbacks
+```
+
+**What happens:**
+1. Prometheus creates refactoring plan
+2. Explore maps all callback usage
+3. Sisyphus coordinates incremental changes
+4. Hephaestus refactors in stages
+5. Background agents update tests
+6. Todo enforcer ensures no regressions
+
+## Comparison: Standard vs Ultrawork
+
+<Tabs>
+  <Tab title="Standard Mode">
+    ```bash
+    # You drive the agent
+    Please implement user authentication
+    
+    # Agent asks clarifying questions
+    # You respond
+    # Agent implements partial solution
+    # You review and request changes
+    # Multiple back-and-forth iterations
+    # You verify completion
+    ```
+    
+    **Characteristics:**
+    - Manual oversight required
+    - Frequent intervention
+    - Linear execution
+    - May stop prematurely
+  </Tab>
+  
+  <Tab title="Ultrawork Mode">
+    ```bash
+    ultrawork implement user authentication with tests and docs
+    
+    # Prometheus interviews you once (if needed)
+    # Agents execute in parallel
+    # Background research happens automatically
+    # Todo enforcer prevents early exit
+    # Ralph Loop ensures 100% completion
+    # No intervention until done
+    ```
+    
+    **Characteristics:**
+    - Autonomous execution
+    - Minimal intervention
+    - Parallel execution
+    - Guaranteed completion
+  </Tab>
+</Tabs>
+
+## Configuration
+
+Ultrawork behavior can be tuned in `.opencode/oh-my-opencode.jsonc`:
+
+```jsonc
+{
+  "agents": {
+    "sisyphus": {
+      "mode": "primary",  // Use UI model for Sisyphus
+      "model": "claude-opus-4-6"  // Or override
+    },
+    "hephaestus": {
+      "mode": "subagent",  // Independent model selection
+      "model": "gpt-5.3-codex"
+    }
+  },
+  "experimental": {
+    "ralph_loop": {
+      "enabled": true,  // Required for ultrawork
+      "max_iterations": 50
+    },
+    "todo_continuation": {
+      "enabled": true  // Enforces completion
+    }
+  }
+}
+```
+
+<Warning>
+Disabling `ralph_loop` or `todo_continuation` will break ultrawork guarantees.
+</Warning>
+
+## Troubleshooting
+
+<Accordion title="Ultrawork stops prematurely">
+  **Cause**: Ralph Loop or Todo Continuation disabled
+  
+  **Solution**: Verify config:
+  ```bash
+  oh-my-opencode doctor
+  ```
+  
+  Ensure both hooks are enabled in `.opencode/oh-my-opencode.jsonc`.
+</Accordion>
+
+<Accordion title="Agents not running in parallel">
+  **Cause**: Background agent concurrency limit reached
+  
+  **Solution**: Check background task settings:
+  ```jsonc
+  {
+    "background": {
+      "max_concurrent_per_model": 5,  // Default
+      "max_concurrent_per_provider": 5
+    }
+  }
+  ```
+</Accordion>
+
+<Accordion title="Ultrawork uses wrong models">
+  **Cause**: Model provider not configured
+  
+  **Solution**: Run interactive setup:
+  ```bash
+  bunx oh-my-opencode install
+  ```
+  
+  Or manually configure API keys in `.opencode/oh-my-opencode.jsonc`.
+</Accordion>
+
+<Accordion title="High token usage in ultrawork">
+  **Cause**: Multiple parallel agents with large context
+  
+  **Solution**: 
+  - Use cheaper models for background tasks (Gemini, Minimax)
+  - Enable aggressive context truncation
+  - Leverage skill-embedded MCPs to reduce context
+  
+  ```jsonc
+  {
+    "experimental": {
+      "aggressive_truncation": true
+    },
+    "categories": {
+      "quick": {
+        "model": "gemini-2.0-flash"  // Cheap for simple tasks
+      }
+    }
+  }
+  ```
+</Accordion>
+
+## Philosophy
+
+> Install. Type `ultrawork`. Done.
+>
+> Everything below, every feature, every optimization, you don't need to know it. It just works.
+
+Ultrawork embodies Oh My OpenAgent's philosophy: **opinionated defaults that ship results**. You shouldn't need to understand agents, hooks, or categories. You shouldn't need to micromanage execution.
+
+Just say what you want. The framework handles the rest.
+
+## Next Steps
+
+<CardGroup cols={2}>
+  <Card title="Ralph Loop" icon="arrows-rotate" href="/features/ralph-loop">
+    Deep dive into self-referential execution
+  </Card>
+  <Card title="Discipline Agents" icon="users" href="/features/discipline-agents">
+    Learn about Sisyphus and Hephaestus
+  </Card>
+  <Card title="Background Agents" icon="layer-group" href="/features/background-agents">
+    Understand parallel execution
+  </Card>
+  <Card title="Configuration" icon="gear" href="/guides/configuration">
+    Tune ultrawork behavior
+  </Card>
+</CardGroup>

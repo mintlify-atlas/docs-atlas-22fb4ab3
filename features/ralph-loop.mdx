@@ -1,0 +1,559 @@
+---
+title: "Ralph Loop"
+description: "Self-referential execution loop that doesn't stop until 100% done"
+---
+
+## Overview
+
+**Ralph Loop** is a self-referential execution mechanism where the agent **continues working until the task is 100% complete**. No premature stopping. No "I've done most of it." The agent doesn't stop until it marks `<promise>DONE</promise>` in its output.
+
+<Info>
+**Why "Ralph Loop"?** Named after the self-referential pattern where the agent re-reads its own output to decide if it should continue. Like Sisyphus rolling the boulder, it doesn't stop halfway.
+</Info>
+
+## How It Works
+
+When activated via `/ralph-loop` (or `/ulw-loop`), the system:
+
+<Steps>
+
+### Ralph Loop Lifecycle
+
+1. **Initialize** — Create `.sisyphus/ralph-loop.local.md` state file
+2. **Inject Prompt** — Agent receives task with continuation instructions
+3. **Execute** — Agent works, creates todos, delegates, verifies
+4. **Check Completion** — System scans output for `<promise>DONE</promise>`
+5. **Continue or Stop:**
+   - If `DONE` found → Stop loop, mark complete
+   - If todos remain → Inject continuation prompt after 2s countdown
+   - If iteration limit reached → Warn and stop
+
+</Steps>
+
+Source: `src/hooks/ralph-loop/` and `README.md:145`
+
+<Note>
+**Boulder Continuation:** Ralph Loop uses the same continuation mechanism as `todoContinuationEnforcer`. The difference: Ralph Loop runs until explicit `DONE` signal, while todo continuation runs until all todos complete.
+</Note>
+
+## State Persistence
+
+```markdown title=".sisyphus/ralph-loop.local.md"
+# Ralph Loop State
+
+**Session ID:** ses_a1b2c3d4e5f6
+**Started:** 2026-03-13T10:42:15Z
+**Iteration:** 3
+**Max Iterations:** 100
+**Status:** running
+
+## Original Request
+
+Refactor the authentication system to use JWT tokens with refresh token rotation.
+Implement rate limiting and add comprehensive tests.
+
+## Progress Log
+
+### Iteration 1 (10:42:15)
+- Created 8 todos for JWT implementation
+- Delegated token generation to hephaestus
+- Started rate limiter implementation
+
+### Iteration 2 (10:45:32)
+- Completed JWT token generation
+- Integrated rate limiter middleware
+- Found 3 type errors, fixing...
+
+### Iteration 3 (10:48:47)
+- Fixed type errors
+- Added tests for token refresh flow
+- Running final verification...
+```
+
+Source: `src/features/run-continuation-state/`
+
+<Note>
+State persists across restarts. If OpenCode crashes, Ralph Loop can resume from last iteration.
+</Note>
+
+## Activation Methods
+
+### Manual Trigger: `/ralph-loop`
+
+```bash
+/ralph-loop Implement user authentication with OAuth2
+```
+
+Agent receives:
+- Original request
+- Ralph Loop instructions
+- Continuation enforcement rules
+- `DONE` signal requirement
+
+Source: `src/hooks/ralph-loop/handler.ts`
+
+### Automatic Trigger: `ultrawork` Mode
+
+When user types `ultrawork` (or `ulw`), the system automatically activates Ralph Loop:
+
+```bash
+ultrawork Build a REST API with Express, add JWT auth, and write tests
+```
+
+This is equivalent to:
+```bash
+/ralph-loop Build a REST API with Express, add JWT auth, and write tests
+```
+
+Source: `src/hooks/keyword-detector/ultrawork/default.ts:12`
+
+<Info>
+**Ultrawork = Ralph Loop + Aggressive Parallelization**
+
+The `ultrawork` keyword activates:
+1. Ralph Loop (doesn't stop until done)
+2. Parallel agent delegation (fire 2-5 explore/librarian agents)
+3. Strict todo discipline (create todos BEFORE starting)
+4. Verification requirements (diagnostics clean, build passes)
+</Info>
+
+## Completion Signal: `<promise>DONE</promise>`
+
+The agent explicitly signals completion by including this in its output:
+
+```markdown
+## Final Verification
+
+✓ All tests passing (247 tests, 0 failures)
+✓ Build successful (0 errors, 0 warnings)
+✓ All todos completed
+✓ Documentation updated
+✓ Code review checklist satisfied
+
+<promise>DONE</promise>
+
+Task is 100% complete. All requirements met and verified.
+```
+
+Source: Ralph Loop detection logic in `src/hooks/ralph-loop/promise-detector.ts`
+
+<Note>
+**Why XML tags?** Because they're unambiguous and hard to accidentally include in normal text. The agent knows this is a deliberate signal.
+</Note>
+
+## Continuation Mechanism
+
+When the agent goes idle but hasn't signaled `DONE`:
+
+<Steps>
+
+### Continuation Flow
+
+1. **Idle Event** — OpenCode reports `session.idle`
+2. **Check Abort** — Was task explicitly aborted? (skip continuation)
+3. **Check Todos** — Are todos incomplete? (trigger continuation)
+4. **Check Background** — Are background agents still running? (wait)
+5. **Cooldown** — Has 30s passed since last continuation? (prevent spam)
+6. **Failure Count** — Less than 5 consecutive failures? (exponential backoff)
+7. **Countdown Toast** — Show 2-second countdown to user
+8. **Inject Prompt** — System message with continuation instructions
+
+</Steps>
+
+Source: `src/hooks/todo-continuation-enforcer/idle-event.ts`
+
+### Continuation Prompt
+
+```markdown
+<system-reminder>
+[CONTINUATION REQUIRED]
+
+You still have incomplete todos. Continue working until ALL todos are marked completed.
+
+**Current Status:**
+- Total todos: 8
+- Completed: 5
+- In progress: 1
+- Pending: 2
+
+Resume work on the next incomplete todo. Mark it `in_progress` before starting.
+
+When everything is 100% done, include `<promise>DONE</promise>` in your response.
+</system-reminder>
+```
+
+Source: `src/hooks/todo-continuation-enforcer/continuation-injection.ts`
+
+## Iteration Limits
+
+Default: **100 iterations**
+
+When limit reached:
+
+```markdown
+<system-reminder>
+[ITERATION LIMIT REACHED]
+
+Ralph Loop has executed 100 iterations for this task.
+
+This may indicate:
+1. Task scope is larger than initially estimated
+2. Agent is stuck in a loop (repeated failures)
+3. Todos are not being marked completed properly
+
+**Options:**
+1. Review progress and determine if task is actually complete
+2. Break remaining work into a new task
+3. Manually disable Ralph Loop with `/stop-continuation`
+
+Loop will stop after this iteration.
+</system-reminder>
+```
+
+Source: `src/hooks/ralph-loop/iteration-limit.ts`
+
+<Note>
+**Why 100?** Empirical testing showed most tasks complete within 5-20 iterations. 100 is a safety guard against infinite loops.
+</Note>
+
+## Configuration
+
+```json title="~/.config/opencode/oh-my-opencode.jsonc"
+{
+  "ralph_loop": {
+    "enabled": true,                 // Enable Ralph Loop
+    "max_iterations": 100,           // Max iterations per task
+    "continuation_cooldown_ms": 30000, // 30s between continuations
+    "max_consecutive_failures": 5,   // Then 5min pause
+    "countdown_seconds": 2           // Toast countdown duration
+  }
+}
+```
+
+<Note>
+**Cooldown rationale:** Prevents rapid-fire continuation spam when agent is making incremental progress. 30s gives agent time to complete multi-step operations.
+</Note>
+
+## Real-World Usage Examples
+
+### Example 1: Feature Implementation
+
+<CodeGroup>
+```bash title="User Command"
+ultrawork Add user profile page with avatar upload, bio editor, and settings panel
+```
+
+```markdown title="Agent Execution (Iteration 1)"
+## Planning
+
+Creating todos for profile page implementation:
+
+1. ☐ Create profile page component
+2. ☐ Implement avatar upload with preview
+3. ☐ Build bio editor with markdown support
+4. ☐ Create settings panel UI
+5. ☐ Wire up API endpoints
+6. ☐ Add form validation
+7. ☐ Write component tests
+8. ☐ Verify build and types
+
+## Research
+
+Firing explore agents to understand existing patterns...
+```
+
+```markdown title="Iteration 2"
+## Implementation
+
+✓ Created profile page component (iteration 1)
+✓ Implemented avatar upload with preview (iteration 2)
+
+Now working on bio editor with markdown support...
+
+[markdown editor code]
+
+Marking todo #3 completed.
+```
+
+```markdown title="Iteration 5"
+## Verification
+
+✓ All 8 todos completed
+✓ Build successful (0 errors)
+✓ Tests passing (42 tests, 0 failures)
+✓ Diagnostics clean
+
+<promise>DONE</promise>
+
+User profile page fully implemented with all requested features.
+```
+</CodeGroup>
+
+### Example 2: Refactoring Task
+
+<CodeGroup>
+```bash title="User Command"
+/ralph-loop Refactor auth system to use dependency injection, extract to separate modules
+```
+
+```markdown title="Iteration 1"
+## Analysis
+
+Firing explore agents to find all auth-related code...
+
+- Found 23 files using direct auth imports
+- Current architecture: monolithic AuthService
+- Need to extract: TokenService, SessionService, PasswordService
+
+Creating todos for refactor steps...
+```
+
+```markdown title="Iteration 8"
+## Migration Complete
+
+✓ Extracted TokenService (iteration 3)
+✓ Extracted SessionService (iteration 4)
+✓ Extracted PasswordService (iteration 5)
+✓ Updated 23 import sites (iteration 6-7)
+✓ Tests passing (iteration 8)
+
+Running final verification with `lsp_diagnostics`...
+
+All clean. <promise>DONE</promise>
+```
+</CodeGroup>
+
+### Example 3: Bug Hunt
+
+<CodeGroup>
+```bash title="User Command"
+ultrawork Fix the memory leak in WebSocket connections
+```
+
+```markdown title="Iteration 1"
+## Investigation
+
+Firing oracle agent to analyze WebSocket lifecycle...
+
+Creating exploration todos:
+1. ☐ Reproduce leak scenario
+2. ☐ Profile memory usage
+3. ☐ Identify leak source
+4. ☐ Implement fix
+5. ☐ Verify fix with tests
+```
+
+```markdown title="Iteration 3"
+## Root Cause Identified
+
+✓ Reproduced leak (iteration 1)
+✓ Profiled memory (iteration 2)
+
+**Issue:** Event listeners not cleaned up on disconnect
+
+Implementing fix...
+```
+
+```markdown title="Iteration 5"
+## Verification
+
+✓ Fix implemented (iteration 4)
+✓ Memory tests added (iteration 5)
+✓ Leak no longer reproduces
+✓ Build passing
+
+<promise>DONE</promise>
+
+Memory leak fixed and verified with tests.
+```
+</CodeGroup>
+
+## Abort Detection
+
+If user explicitly aborts (Ctrl+C or session abort):
+
+<Steps>
+
+### Abort Handling
+
+1. **Detect Abort** — `session.error` event with `MessageAbortedError`
+2. **Mark Abort** — Set `abortDetectedAt` timestamp
+3. **Grace Period** — 3-second window to suppress continuation
+4. **Skip Continuation** — Next idle event within 3s → skip injection
+5. **Resume** — After 3s, continuations resume if todos incomplete
+
+</Steps>
+
+Source: `src/hooks/todo-continuation-enforcer/abort-detection.ts`
+
+<Note>
+**Why 3 seconds?** Gives time for user to issue `/stop-continuation` command if they want to permanently disable the loop.
+</Note>
+
+## Failure Recovery
+
+When continuation fails (e.g., agent produces no todos, errors out):
+
+<Tabs>
+  <Tab title="Exponential Backoff">
+    **Cooldown Schedule:**
+    - Failure 1: 30s (base cooldown)
+    - Failure 2: 60s (2× cooldown)
+    - Failure 3: 120s (4× cooldown)
+    - Failure 4: 240s (8× cooldown)
+    - Failure 5: 300s (5min pause)
+    
+    After 5 consecutive failures, loop pauses for 5 minutes.
+    
+    **Reset:** Success resets failure count to 0
+  </Tab>
+  <Tab title="Failure Types">
+    **Counted as Failures:**
+    - Agent produces no output
+    - Session error
+    - Todos not progressing (same count for 3+ iterations)
+    
+    **NOT Counted:**
+    - User abort
+    - Background agents still running
+    - Within cooldown period
+  </Tab>
+  <Tab title="Manual Override">
+    User can force-stop with:
+    ```bash
+    /stop-continuation
+    ```
+    
+    This permanently disables Ralph Loop for current session.
+  </Tab>
+</Tabs>
+
+Source: `src/hooks/todo-continuation-enforcer/session-state.ts`
+
+## Comparison: Ralph Loop vs Todo Continuation
+
+| Feature | Ralph Loop | Todo Continuation |
+|---------|------------|-------------------|
+| **Trigger** | `/ralph-loop` or `ultrawork` | Always active |
+| **Stop Condition** | `<promise>DONE</promise>` | All todos completed |
+| **Session Type** | Any agent | Sisyphus only (skips Prometheus, compaction) |
+| **State File** | `.sisyphus/ralph-loop.local.md` | In-memory only |
+| **Iteration Limit** | 100 (configurable) | None (runs indefinitely) |
+| **Manual Disable** | `/stop-continuation` | `/stop-continuation` |
+
+Source: `src/hooks/AGENTS.md`
+
+## Atlas Integration
+
+**Atlas** is the orchestrator agent that manages Ralph Loop sessions:
+
+<CodeGroup>
+```typescript title="Atlas Decision Gate"
+// From hooks/atlas/handler.ts
+function shouldAtlasHandleSession(sessionId: string): boolean {
+  // 1. Is this a boulder/ralph session?
+  const isBoulderSession = hasRalphLoopState(sessionId)
+  
+  // 2. Is abort detected recently?
+  if (abortDetectedAt > Date.now() - 3000) return false
+  
+  // 3. Failure count under max?
+  if (failureCount >= 5) return false
+  
+  // 4. Background agents still running?
+  if (hasRunningBackgroundAgents(sessionId)) return false
+  
+  // 5. Agent is main orchestrator?
+  const agent = getSessionAgent(sessionId)
+  if (!['sisyphus', 'atlas'].includes(agent)) return false
+  
+  // 6. Cooldown passed?
+  if (Date.now() < cooldownUntil) return false
+  
+  return true
+}
+```
+</CodeGroup>
+
+Source: `src/hooks/atlas/` (17 files, ~1976 LOC)
+
+<Note>
+**Atlas vs Sisyphus:** Atlas is a specialized variant of Sisyphus designed for autonomous boulder sessions. Uses `claude-sonnet-4-6` (lighter model) with same orchestration capabilities.
+</Note>
+
+## Performance Impact
+
+<Tabs>
+  <Tab title="Continuation Overhead">
+    **Per iteration:**
+    - Check todos: ~10-20ms
+    - Check background agents: ~20-30ms
+    - Inject prompt: ~50-100ms
+    - Toast display: 2s (user feedback only)
+    
+    **Total:** less than 150ms system overhead per continuation
+  </Tab>
+  <Tab title="State Persistence">
+    **Write frequency:** Once per iteration
+    
+    **File size:** less than 10KB (plain markdown)
+    
+    **I/O cost:** Negligible (local filesystem)
+  </Tab>
+  <Tab title="Long-Running Tasks">
+    **100 iterations:**
+    - Average: 5-15 minutes (depends on task complexity)
+    - Realistic max: 2-3 hours (with background agents)
+    
+    **Most tasks complete:** Within 5-20 iterations (2-10 minutes)
+  </Tab>
+</Tabs>
+
+## Troubleshooting
+
+<Tabs>
+  <Tab title="Loop Won't Stop">
+    **Symptoms:** Agent keeps continuing despite saying "done"
+    
+    **Cause:** Missing `<promise>DONE</promise>` signal
+    
+    **Fix:**
+    1. Check agent output for exact string
+    2. Ensure XML tags are lowercase
+    3. Manually disable: `/stop-continuation`
+  </Tab>
+  <Tab title="Premature Stopping">
+    **Symptoms:** Loop stops before all todos completed
+    
+    **Cause:** Agent included `DONE` signal too early
+    
+    **Fix:**
+    1. Check `.sisyphus/ralph-loop.local.md` for last iteration
+    2. Resume with same command
+    3. Adjust agent prompt to emphasize verification
+  </Tab>
+  <Tab title="Infinite Loop">
+    **Symptoms:** Same todos never complete, iteration count climbs
+    
+    **Cause:**
+    1. Agent hitting persistent error
+    2. Todos not marked completed
+    3. Verification always failing
+    
+    **Fix:**
+    1. Check logs for repeated errors
+    2. Manual intervention required
+    3. Use `/stop-continuation` and debug issue
+  </Tab>
+</Tabs>
+
+## Next Steps
+
+<CardGroup cols={2}>
+  <Card title="Discipline Agents" icon="users" href="/features/discipline-agents">
+    Understand Sisyphus orchestration and Atlas
+  </Card>
+  <Card title="Background Agents" icon="layer-group" href="/features/background-agents">
+    Parallel execution with Ralph Loop
+  </Card>
+</CardGroup>

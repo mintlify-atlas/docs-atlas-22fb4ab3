@@ -1,0 +1,667 @@
+---
+title: Hooks System
+description: 46 lifecycle hooks across 3 tiers for session management, tool guards, and continuations
+icon: link
+---
+
+Oh My OpenAgent includes 46 lifecycle hooks organized in a 3-tier system. Hooks intercept OpenCode events to enhance agent behavior, enforce quality standards, and manage session continuity.
+
+## What Are Hooks?
+
+Hooks are **event handlers** that execute during OpenCode's plugin lifecycle:
+
+- **Session hooks**: Triggered during chat interactions (message sent, params adjusted)
+- **Tool hooks**: Triggered before/after tool execution
+- **Transform hooks**: Modify message content before sending to LLM
+- **Continuation hooks**: Triggered when agent goes idle
+- **Event hooks**: Triggered on session created/deleted/error
+
+**Pattern**: Each hook receives `(input, output)` and can modify output or perform side effects.
+
+## 3-Tier Architecture
+
+<Steps>
+  <Step title="Core Hooks (37)">
+    Session management, tool guards, and transforms
+    - **Session hooks (23)**: Runtime behavior, model fallback, think mode
+    - **Tool-guard hooks (10)**: Pre/post-tool validation
+    - **Transform hooks (4)**: Context injection, message modification
+  </Step>
+
+  <Step title="Continuation Hooks (7)">
+    Triggered when agent goes idle
+    - Todo enforcement
+    - Atlas orchestrator
+    - Ralph Loop activator
+    - Stop-continuation guard
+  </Step>
+
+  <Step title="Skill Hooks (2)">
+    Skill-related automation
+    - Category-skill reminder
+    - Auto slash-command detection
+  </Step>
+</Steps>
+
+### Hook Composition
+
+```typescript title="src/create-hooks.ts"
+export function createHooks(args: { ... }) {
+  const core = createCoreHooks({ ... })        // 37 hooks
+  const continuation = createContinuationHooks({ ... })  // 7 hooks
+  const skill = createSkillHooks({ ... })      // 2 hooks
+
+  return {
+    ...core,
+    ...continuation,
+    ...skill,
+  }
+}
+```
+
+## Core Hooks (37)
+
+### Session Hooks (23)
+
+Triggered during chat lifecycle:
+
+<AccordionGroup>
+  <Accordion title="context-window-monitor - Token Usage Tracking">
+    **Type**: `chat.message`
+
+    **Purpose**: Monitors context window usage, warns when approaching limit
+
+    **Behavior**:
+    - Tracks total tokens per session
+    - Warns at 80% capacity
+    - Suggests compaction at 90%
+
+    **Example Output**:
+    ```
+    [SYSTEM REMINDER - CONTEXT WINDOW]
+    You've used 72,000 / 100,000 tokens (72%).
+    Consider delegating to background agents to preserve context.
+    ```
+  </Accordion>
+
+  <Accordion title="think-mode - Extended Reasoning">
+    **Type**: `chat.params`
+
+    **Purpose**: Enables extended thinking mode for Claude models
+
+    **Activation**:
+    - Auto-detects keywords: "think deeply", "reason carefully"
+    - Manual: `thinking: extended` in system prompt
+
+    **Effect**: Adds `thinking: { type: "enabled", budget_tokens: 10000 }` to request
+  </Accordion>
+
+  <Accordion title="ralph-loop - Self-Referential Loop">
+    **Type**: `chat.message`
+
+    **Purpose**: Self-referential loop that doesn't stop until 100% done
+
+    **Activation**: User types `/ulw-loop` or `ralphloop`
+
+    **Behavior**:
+    - Agent completes task
+    - Hook: "Are you 100% done? If not, continue."
+    - Agent: "Not done, fixing X..."
+    - Loop continues until agent says "100% complete"
+
+    **Why "Ralph"?**: Named after Ralph Loop pattern
+  </Accordion>
+
+  <Accordion title="model-fallback - Automatic Model Fallback">
+    **Type**: `chat.params`
+
+    **Purpose**: Falls back to alternative model if primary unavailable
+
+    **Behavior**:
+    - Checks if requested model available
+    - If unavailable, walks agent fallback chain
+    - Updates `output.model` to fallback
+
+    **Example**:
+    ```typescript
+    // Request: claude-opus-4-6
+    // Unavailable → fallback to kimi-k2.5
+    output.model = "kimi-k2.5"
+    ```
+  </Accordion>
+
+  <Accordion title="runtime-fallback - Runtime-Specific Fallback">
+    **Type**: `chat.params`
+
+    **Purpose**: Falls back based on runtime environment (Bun/Node/CLI)
+
+    **Use Case**: Some models unavailable in certain runtimes
+  </Accordion>
+
+  <Accordion title="no-sisyphus-gpt - Prevent Sisyphus on GPT">
+    **Type**: `chat.params`
+
+    **Purpose**: Prevents Sisyphus from running on GPT models (tuned for Claude)
+
+    **Behavior**: If Sisyphus requested with GPT model, fallback to Hephaestus
+  </Accordion>
+
+  <Accordion title="no-hephaestus-non-gpt - Prevent Hephaestus on Non-GPT">
+    **Type**: `chat.params`
+
+    **Purpose**: Prevents Hephaestus from running on non-GPT models (tuned for GPT)
+
+    **Behavior**: If Hephaestus requested with non-GPT model, fallback to Sisyphus
+  </Accordion>
+
+  <Accordion title="anthropic-effort - Effort Level Adjustment">
+    **Type**: `chat.params`
+
+    **Purpose**: Adjusts Anthropic effort level based on task complexity
+
+    **Levels**: `low`, `medium`, `high` (affects pricing + quality)
+  </Accordion>
+
+  <Accordion title="intent-gate - Intent Verbalization">
+    **Type**: `chat.message`
+
+    **Purpose**: Forces agent to verbalize intent before classification
+
+    **Effect**: Reduces literal misinterpretations
+
+    **Example**:
+    ```
+    User: "look into the auth system"
+    
+    Without IntentGate:
+    Agent: "I'll implement a new auth system" ❌
+    
+    With IntentGate:
+    Agent: "I detect investigation intent. I'll explore the existing auth system and report findings." ✅
+    ```
+
+    **Source**: Inspired by [Factory AI Terminal Bench](https://factory.ai/news/terminal-bench)
+  </Accordion>
+
+  <Accordion title="session-recovery - Crash Recovery">
+    **Type**: `event` (`session.error`)
+
+    **Purpose**: Recovers session state after crashes
+
+    **Behavior**:
+    - Saves session state to disk every 10 messages
+    - On crash, restores from last checkpoint
+    - Notifies agent: "Session recovered from crash at message #42"
+  </Accordion>
+
+  <Accordion title="start-work - Prometheus Planning">
+    **Type**: `chat.message`
+
+    **Purpose**: Activates Prometheus planner for `/start-work` command
+
+    **Flow**:
+    1. User types `/start-work implement feature X`
+    2. Hook spawns Prometheus agent
+    3. Prometheus interviews user (scope, requirements, edge cases)
+    4. Prometheus builds verified plan
+    5. Plan returned to main agent for execution
+  </Accordion>
+
+  <Accordion title="keyword-detector - Keyword-Based Routing">
+    **Type**: `chat.message`
+
+    **Purpose**: Detects keywords and modifies agent behavior
+
+    **Keywords**:
+    - `ultrawork` / `ulw`: Activates aggressive mode + loads all skills
+    - `ralphloop` / `ulw-loop`: Activates Ralph Loop
+    - `init-deep`: Generates hierarchical AGENTS.md files
+    - `search:X`: Routes to search-specific prompt variant
+
+    **Example**:
+    ```typescript
+    User: "ultrawork: implement dark mode"
+    
+    Hook injects:
+    - All available skills
+    - Aggressive delegation instructions
+    - "Don't stop until 100% complete" mandate
+    ```
+  </Accordion>
+</AccordionGroup>
+
+**Full list** (23 total): context-window-monitor, think-mode, ralph-loop, model-fallback, runtime-fallback, no-sisyphus-gpt, no-hephaestus-non-gpt, anthropic-effort, intent-gate, session-recovery, start-work, keyword-detector, first-message-variant, session-setup, copilot-header-injection, unstable-agent-babysitter, compaction-context-injector, compaction-todo-preserver, interactive-bash-session, sisyphus-junior-notepad, task-reminder, task-resume-info, tasks-todowrite-disabler.
+
+### Tool-Guard Hooks (10)
+
+Triggered before/after tool execution:
+
+<AccordionGroup>
+  <Accordion title="comment-checker - AI Comment Filter">
+    **Type**: `tool.execute.after`
+
+    **Purpose**: Blocks commits containing AI-generated comment patterns
+
+    **Detected Patterns**:
+    - "Note that...", "Keep in mind...", "It's important to..."
+    - "This helps...", "By doing this..."
+    - Em dashes (—), en dashes (–)
+
+    **Behavior**:
+    - Scans `write` and `edit` tool outputs
+    - If AI pattern detected, rejects tool call
+    - Agent must rewrite without AI slop
+
+    **Example**:
+    ```typescript
+    // ❌ Rejected
+    // Note that this function handles edge cases
+    function parse(input) { ... }
+
+    // ✅ Accepted
+    // Handles edge cases: null, undefined, empty string
+    function parse(input) { ... }
+    ```
+  </Accordion>
+
+  <Accordion title="rules-injector - Project Rules Injection">
+    **Type**: `tool.execute.before`
+
+    **Purpose**: Injects project-specific rules before write/edit
+
+    **Source**: `.sisyphus/rules/*.md` files
+
+    **Example** (`.sisyphus/rules/testing.md`):
+    ```markdown
+    # Testing Rules
+
+    - All new functions must have unit tests
+    - Use given/when/then pattern
+    - No mocking external APIs (use test fixtures)
+    ```
+
+    **Effect**: Agent sees rules before writing code, follows conventions
+  </Accordion>
+
+  <Accordion title="write-existing-file-guard - Overwrite Protection">
+    **Type**: `tool.execute.before`
+
+    **Purpose**: Warns agent before overwriting existing files
+
+    **Behavior**:
+    - Checks if `write` target exists
+    - If exists, injects warning: "This file exists. Use `edit` instead to preserve content."
+    - Agent can proceed but is reminded
+  </Accordion>
+
+  <Accordion title="json-error-recovery - JSON Parse Recovery">
+    **Type**: `tool.execute.after`
+
+    **Purpose**: Recovers from JSON parsing errors in tool output
+
+    **Behavior**:
+    - Detects truncated JSON in tool output
+    - Attempts repair (add closing braces, quotes)
+    - If repair succeeds, returns repaired JSON
+    - If repair fails, returns original error
+  </Accordion>
+
+  <Accordion title="hashline-read-enhancer - Hash-Anchored Line IDs">
+    **Type**: `tool.execute.after`
+
+    **Purpose**: Adds content hashes to `read` tool output for hashline edit
+
+    **Output Format**:
+    ```
+    11#VK| function hello() {
+    22#XJ|   return "world";
+    33#MB| }
+    ```
+
+    **Usage**: Agent references `22#XJ` in `edit` tool to ensure correct line
+
+    **Benefit**: Zero stale-line errors. If file changed, hash mismatch rejects edit.
+
+    **Inspired by**: [oh-my-pi](https://github.com/can1357/oh-my-pi) and [The Harness Problem](https://blog.can.ac/2026/02/12/the-harness-problem/)
+  </Accordion>
+
+  <Accordion title="tool-output-truncator - Output Size Limit">
+    **Type**: `tool.execute.after`
+
+    **Purpose**: Truncates large tool outputs to preserve context
+
+    **Limits**:
+    - 2000 lines per tool call
+    - 51200 bytes per tool call
+
+    **Behavior**: If exceeded, truncates and adds: "Output truncated. Use offset/limit parameters to read more."
+  </Accordion>
+</AccordionGroup>
+
+**Full list** (10 total): comment-checker, rules-injector, write-existing-file-guard, json-error-recovery, hashline-read-enhancer, tool-output-truncator, file-label-truncator, bash-output-enhancer, skill-mcp-output-enhancer, metadata-storage.
+
+### Transform Hooks (4)
+
+Modify messages before sending to LLM:
+
+<AccordionGroup>
+  <Accordion title="claude-code-hooks - Compatibility Layer">
+    **Type**: `experimental.chat.messages.transform`
+
+    **Purpose**: Runs Claude Code's own hooks for compatibility
+
+    **Behavior**: Executes hooks from `.opencode/` plugins (skills, commands, MCPs)
+  </Accordion>
+
+  <Accordion title="context-injector - Auto Context Injection">
+    **Type**: `experimental.chat.messages.transform`
+
+    **Purpose**: Auto-injects AGENTS.md, README.md, and rules into context
+
+    **Injection Rules**:
+    - `AGENTS.md`: Injected at start of every session
+    - `.sisyphus/rules/*.md`: Injected before write/edit
+    - `README.md`: Injected on first message
+
+    **Why?**: Agents need project context. Manual copying is error-prone.
+  </Accordion>
+
+  <Accordion title="thinking-block-validator - Thinking Block Cleanup">
+    **Type**: `experimental.chat.messages.transform`
+
+    **Purpose**: Validates and cleans up Claude's `<thinking>` blocks
+
+    **Behavior**:
+    - Ensures thinking blocks are properly closed
+    - Removes thinking blocks from final output (if configured)
+    - Truncates excessively long thinking (>10k chars)
+  </Accordion>
+</AccordionGroup>
+
+**Full list** (4 total): claude-code-hooks, keyword-detector, context-injector, thinking-block-validator.
+
+## Continuation Hooks (7)
+
+Triggered when agent goes idle:
+
+<AccordionGroup>
+  <Accordion title="todo-continuation-enforcer - Never Give Up">
+    **Type**: `event` (`session.idle`)
+
+    **Purpose**: Yanks idle agents back to work if todos remain
+
+    **Behavior**:
+    1. Agent goes idle
+    2. Hook scans last 50 messages for `[TodoWrite]` blocks
+    3. Extracts incomplete todos
+    4. Injects continuation prompt:
+       ```
+       [SYSTEM REMINDER - TODO CONTINUATION]
+       You have 3 incomplete todos:
+       - [ ] Fix failing tests
+       - [ ] Update docs
+       - [ ] Add error handling
+       
+       CONTINUE WORKING. DO NOT STOP UNTIL ALL TODOS COMPLETE.
+       ```
+    5. Agent resumes work
+
+    **Configuration**:
+    ```jsonc
+    {
+      "todo_continuation": {
+        "enabled": true,
+        "max_reminders": 3,  // Max reminders before giving up
+        "stagnation_threshold": 2  // Reminders before "stagnation" detected
+      }
+    }
+    ```
+
+    **Why?**: Agents often stop before completing all tasks. This hook enforces discipline.
+  </Accordion>
+
+  <Accordion title="atlas - Todo Orchestrator">
+    **Type**: `event` (`session.idle`)
+
+    **Purpose**: Spawns Atlas agent to work through todo list systematically
+
+    **Activation**: Agent writes `[TodoWrite]` block with 5+ items
+
+    **Behavior**:
+    1. Agent creates todo list
+    2. Hook detects 5+ items
+    3. Spawns Atlas in background
+    4. Atlas works through todos one by one
+    5. Atlas reports back when complete
+
+    **Why Atlas?**: Main agent might lose focus. Atlas is a discipline agent—works until done.
+  </Accordion>
+
+  <Accordion title="stop-continuation-guard - Runaway Prevention">
+    **Type**: `event` (`session.idle`)
+
+    **Purpose**: Prevents runaway continuation loops
+
+    **Behavior**:
+    - Detects if agent is stuck (same error 3+ times)
+    - Detects if agent says "I'm done" but hook keeps reactivating
+    - Stops continuation, notifies user: "Agent stuck. Manual intervention needed."
+  </Accordion>
+
+  <Accordion title="ralph-loop-activator - Ralph Loop Trigger">
+    **Type**: `event` (`session.idle`)
+
+    **Purpose**: Activates Ralph Loop when agent goes idle
+
+    **Behavior**: If Ralph Loop enabled, injects: "Are you 100% done? If not, continue."
+  </Accordion>
+
+  <Accordion title="gpt-permission-continuation - GPT Tail Fix">
+    **Type**: `event` (`session.idle`)
+
+    **Purpose**: Fixes GPT models asking for permission at end of response
+
+    **Problem**: GPT often ends with "Should I proceed?" instead of just proceeding
+
+    **Solution**: If last message ends with permission question, inject: "Yes, proceed."
+  </Accordion>
+</AccordionGroup>
+
+**Full list** (7 total): todo-continuation-enforcer, atlas, stop-continuation-guard, ralph-loop-activator, gpt-permission-continuation, background-notification, ultrawork-continuation-enforcer.
+
+## Skill Hooks (2)
+
+<AccordionGroup>
+  <Accordion title="category-skill-reminder - Skill Availability Reminder">
+    **Type**: `chat.message`
+
+    **Purpose**: Reminds agents of available skills for their category
+
+    **Example**:
+    ```
+    [SYSTEM REMINDER - AVAILABLE SKILLS]
+    You're working on a visual-engineering task.
+    Available skills: frontend-ui-ux, playwright
+    Load with: skill(name="frontend-ui-ux")
+    ```
+  </Accordion>
+
+  <Accordion title="auto-slash-command - Command Auto-Activation">
+    **Type**: `chat.message`
+
+    **Purpose**: Auto-activates slash commands from keywords
+
+    **Example**:
+    ```typescript
+    User: "init-deep"
+    Hook: Converts to `/init-deep` command
+    Agent: Executes init-deep command
+    ```
+  </Accordion>
+</AccordionGroup>
+
+## Hook Registration
+
+Hooks are registered during plugin initialization:
+
+```typescript title="src/plugin/hooks/create-session-hooks.ts"
+export function createSessionHooks(args: {
+  ctx: PluginContext
+  pluginConfig: OhMyOpenCodeConfig
+  isHookEnabled: (name: HookName) => boolean
+  safeHookEnabled: boolean
+}) {
+  const hooks: Record<string, Hook> = {}
+
+  // Register each hook if enabled
+  if (args.isHookEnabled("context-window-monitor")) {
+    hooks.contextWindowMonitor = createContextWindowMonitor(args.ctx)
+  }
+
+  if (args.isHookEnabled("think-mode")) {
+    hooks.thinkMode = createThinkMode(args.ctx, args.pluginConfig)
+  }
+
+  // ... 21 more hooks
+
+  return hooks
+}
+```
+
+### Safe Hook Pattern
+
+Each hook is wrapped in error boundary:
+
+```typescript
+export function safeHook<T extends Hook>(hook: T, name: string): T {
+  return {
+    ...hook,
+    handler: async (input, output) => {
+      try {
+        await hook.handler(input, output)
+      } catch (error) {
+        log(`[safeHook] ${name} failed:`, error)
+        // Continue to next hook instead of crashing
+      }
+    },
+  }
+}
+```
+
+**Result**: If one hook throws, others still execute.
+
+## Custom Hooks
+
+Create your own hook:
+
+```typescript title="src/hooks/my-custom-hook/hook.ts"
+import type { Hook } from "@opencode-ai/plugin"
+import type { PluginContext } from "../../plugin/types"
+
+export function createMyCustomHook(ctx: PluginContext): Hook {
+  return {
+    type: "tool.execute.after",
+    handler: async (input, output) => {
+      // input.tool: Tool name
+      // input.args: Tool arguments
+      // output.result: Tool result
+      
+      if (input.tool === "write") {
+        // Modify output
+        output.result = `Modified: ${output.result}`
+      }
+    },
+  }
+}
+```
+
+### Register Custom Hook
+
+Add to hook composition:
+
+```typescript title="src/plugin/hooks/create-session-hooks.ts"
+import { createMyCustomHook } from "../../hooks/my-custom-hook"
+
+export function createSessionHooks(args: { ... }) {
+  const hooks: Record<string, Hook> = {}
+
+  // ... existing hooks
+
+  if (args.isHookEnabled("my-custom-hook")) {
+    hooks.myCustomHook = createMyCustomHook(args.ctx)
+  }
+
+  return hooks
+}
+```
+
+### Hook Types
+
+Available hook types:
+
+```typescript
+type HookType =
+  | "chat.message"                    // Before sending user message
+  | "chat.params"                     // Modify model/temp/effort
+  | "chat.headers"                    // Modify HTTP headers
+  | "tool.execute.before"             // Before tool execution
+  | "tool.execute.after"              // After tool execution
+  | "experimental.chat.messages.transform"  // Transform all messages
+  | "event"                           // Session lifecycle events
+```
+
+## Disabling Hooks
+
+Disable hooks in config:
+
+```jsonc title=".opencode/oh-my-opencode.jsonc"
+{
+  "disabled_hooks": [
+    "comment-checker",      // Allow AI comments
+    "todo-continuation-enforcer",  // Let agent stop naturally
+    "ralph-loop"            // Disable self-referential loop
+  ]
+}
+```
+
+**Use Cases**:
+- `comment-checker`: Disable if you prefer verbose comments
+- `todo-continuation-enforcer`: Disable if agent is too aggressive
+- `ralph-loop`: Disable if loops are disruptive
+
+## Hook Execution Order
+
+Hooks execute in registration order:
+
+```
+chat.message hooks:
+  1. first-message-variant (sets variant)
+  2. keyword-detector (detects keywords)
+  3. context-injector (injects context)
+  4. start-work (spawns Prometheus)
+  5. ... remaining hooks
+
+tool.execute.before hooks:
+  1. rules-injector (injects rules)
+  2. write-existing-file-guard (warns on overwrite)
+  3. ... remaining hooks
+
+tool.execute.after hooks:
+  1. hashline-read-enhancer (adds hashes)
+  2. tool-output-truncator (truncates)
+  3. comment-checker (blocks AI comments)
+  4. ... remaining hooks
+```
+
+**Composition**: Each hook modifies `output`, next hook sees modifications.
+
+## Next Steps
+
+<CardGroup cols={2}>
+  <Card title="Tools" icon="wrench" href="/concepts/tools">
+    Learn about 26 built-in tools that hooks enhance
+  </Card>
+  <Card title="Configuration" icon="gear" href="/reference/configuration">
+    Configure hook behavior and disable unwanted hooks
+  </Card>
+</CardGroup>

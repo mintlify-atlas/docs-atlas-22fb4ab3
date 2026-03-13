@@ -1,0 +1,502 @@
+---
+title: "Tmux Integration"
+description: "Full interactive terminal for agents: REPLs, debuggers, TUI apps"
+---
+
+## Overview
+
+**Tmux integration** gives agents a **persistent, interactive terminal session**. Not just command output — full TTY control. Run REPLs, debuggers, TUI apps. Sessions persist across agent runs. No more "can't use interactive tools."
+
+<Info>
+**Why Tmux?** Because agents need more than `bash -c "command"`. They need:
+- Interactive prompts (Python REPL, debuggers)
+- Persistent sessions (long-running dev servers)
+- Split-pane layouts (agent in one pane, work in others)
+- Session recovery (agent crashes, terminal stays alive)
+</Info>
+
+## How It Works
+
+When background agents spawn, the system:
+
+<Steps>
+
+### Tmux Pane Lifecycle
+
+1. **Query Window State** — Get actual pane layout from tmux
+2. **Decide Spawn Action** — Can we split? Need to close old panes?
+3. **Execute Actions** — Split pane or replace existing agent pane
+4. **Attach Session** — OpenCode session binds to new pane
+5. **Poll Health** — Background monitoring ensures pane stays alive
+6. **Cleanup** — Close pane when session ends
+
+</Steps>
+
+Source: `src/features/tmux-subagent/manager.ts`
+
+<Note>
+The internal `sessions` Map is just a **cache** for sessionId to paneId mapping. The **real source of truth** is always queried from tmux itself.
+</Note>
+
+## Architecture: State-First Design
+
+```mermaid
+graph LR
+  A[Query Tmux State] --> B[Decide Actions]
+  B --> C[Execute]
+  C --> D[Verify Success]
+  D --> E[Update Cache]
+```
+
+**Key principle:** Never trust internal state. Always query tmux before acting.
+
+<CodeGroup>
+```typescript title="Query Window State"
+// From pane-state-querier.ts
+export async function queryWindowState(sourcePaneId: string): Promise<WindowState | null> {
+  // Query tmux for actual pane layout
+  const result = await Bun.$`tmux list-panes -t ${sourcePaneId} -F '${FORMAT}'`
+  
+  return {
+    windowWidth: parseInt(width),
+    mainPane: { paneId: mainPaneId, width: mainWidth },
+    agentPanes: agentPanes.map(p => ({ paneId: p.id, width: p.width }))
+  }
+}
+```
+
+```typescript title="Decide Spawn Actions"
+// From decision-engine.ts
+export function decideSpawnActions(
+  state: WindowState,
+  sessionId: string,
+  title: string,
+  config: CapacityConfig,
+  mappings: SessionMapping[]
+): SpawnDecision {
+  // Pure function: state → actions
+  if (!canFitAnotherPane(state, config)) {
+    return { canSpawn: false, reason: "No capacity", actions: [] }
+  }
+  
+  return {
+    canSpawn: true,
+    actions: [{ type: "spawn", sessionId, title }]
+  }
+}
+```
+
+```typescript title="Execute Actions"
+// From action-executor.ts
+export async function executeActions(
+  actions: PaneAction[],
+  context: ExecutionContext
+): Promise<ExecutionResult> {
+  for (const action of actions) {
+    if (action.type === "spawn") {
+      // Split pane and attach OpenCode session
+      await Bun.$`tmux split-window -t ${context.sourcePaneId} ...`
+    } else if (action.type === "close") {
+      await Bun.$`tmux kill-pane -t ${action.paneId}`
+    }
+  }
+  
+  // Re-query state to verify success
+  const newState = await queryWindowState(context.sourcePaneId)
+  return { success: true, spawnedPaneId: newPane.id }
+}
+```
+</CodeGroup>
+
+Source: `src/features/tmux-subagent/AGENTS.md`
+
+## Layout Configuration
+
+Tmux sessions use **main-vertical layout** by default:
+
+```
+┌──────────────────┬─────────┐
+│                  │ Agent 1 │
+│   Main Pane      ├─────────┤
+│   (Your Work)    │ Agent 2 │
+│                  ├─────────┤
+│                  │ Agent 3 │
+└──────────────────┴─────────┘
+```
+
+### Constraints
+
+- **Main pane minimum:** 80 characters width (configurable)
+- **Agent pane minimum:** 52 characters width (configurable)
+- **Pane minimum height:** 11 lines
+- **Main pane preserved:** Never split below minimum width
+
+Source: `src/features/tmux-subagent/types.ts` and `grid-planning.ts`
+
+<Note>
+If window is too narrow to fit another pane, new sessions queue until:
+- Window resizes
+- Existing agent pane closes
+- 5 minutes pass (deferred session expires)
+</Note>
+
+## Real Usage Examples
+
+### Python REPL
+
+```typescript
+// Agent spawns in tmux pane
+interactive_bash(
+  tmux_command="python3"
+)
+
+// Agent can now send Python code:
+>>> import json
+>>> data = {"key": "value"}
+>>> json.dumps(data, indent=2)
+{
+  "key": "value"
+}
+```
+
+### Node.js Debugger
+
+```typescript
+// Start Node debugger in tmux pane
+interactive_bash(
+  tmux_command="node inspect app.js"
+)
+
+// Agent interacts with debugger:
+debug> sb('authenticate', 15)  // Set breakpoint
+debug> c                       // Continue
+debug> exec user               // Inspect variable
+```
+
+### Long-Running Dev Server
+
+```typescript
+// Start dev server in background pane
+interactive_bash(
+  tmux_command="npm run dev"
+)
+
+// Server output streams to pane
+// Agent continues working in main session
+// Server persists even if agent crashes
+```
+
+### Database REPL (psql)
+
+```typescript
+interactive_bash(
+  tmux_command="psql -U postgres -d myapp"
+)
+
+// Agent runs queries:
+myapp=# SELECT * FROM users WHERE active = true LIMIT 5;
+myapp=# \d users  -- Describe table
+myapp=# \q       -- Quit
+```
+
+## Deferred Session Queue
+
+When a pane can't spawn immediately (no capacity), it enters **deferred queue**:
+
+<Steps>
+
+### Deferred Session Handling
+
+1. **Queue Session** — Add to deferred queue (max 20 entries)
+2. **Start Polling** — 3-second interval checks if capacity available
+3. **Retry Spawn** — When slot opens, execute spawn actions
+4. **Expiration** — 5-minute TTL, then drop from queue
+5. **Stop Polling** — When queue empty, disable polling loop
+
+</Steps>
+
+Source: `src/features/tmux-subagent/manager.ts:232-398`
+
+<Note>
+**Why deferred queue?** Prevents spawn failures when window is temporarily too narrow. User resizes window → queued sessions spawn automatically.
+</Note>
+
+## Session Lifecycle Events
+
+<CodeGroup>
+```typescript title="Session Created"
+// From manager.ts:430-588
+async onSessionCreated(event: SessionCreatedEvent): Promise<void> {
+  // 1. Retry pending closes (cleanup from previous runs)
+  await this.retryPendingCloses()
+  
+  // 2. Check if already tracked
+  if (this.sessions.has(sessionId)) return
+  
+  // 3. Query window state
+  const state = await queryWindowState(this.sourcePaneId)
+  
+  // 4. Decide spawn action
+  const decision = decideSpawnActions(state, sessionId, title, config, mappings)
+  
+  // 5. Execute or defer
+  if (decision.canSpawn) {
+    const result = await executeActions(decision.actions, context)
+    this.sessions.set(sessionId, { paneId: result.spawnedPaneId, ... })
+    this.pollingManager.startPolling()
+  } else {
+    this.enqueueDeferredSession(sessionId, title)
+  }
+}
+```
+
+```typescript title="Session Deleted"
+// From manager.ts:602-647
+async onSessionDeleted(event: { sessionID: string }): Promise<void> {
+  // 1. Remove from deferred queue if present
+  this.removeDeferredSession(event.sessionID)
+  
+  // 2. Find tracked session
+  const tracked = this.sessions.get(event.sessionID)
+  if (!tracked) return
+  
+  // 3. Query state and decide close action
+  const state = await queryWindowState(this.sourcePaneId)
+  const closeAction = decideCloseAction(state, event.sessionID, mappings)
+  
+  // 4. Execute close (or mark pending if state unavailable)
+  const result = await executeAction(closeAction, context)
+  if (result.success) {
+    this.sessions.delete(event.sessionID)
+  } else {
+    this.markSessionClosePending(event.sessionID)
+  }
+}
+```
+</CodeGroup>
+
+Source: `src/features/tmux-subagent/manager.ts`
+
+## Close-Pending Retry Logic
+
+Sometimes pane close fails (window state unavailable, tmux busy). The system marks it **close-pending** and retries:
+
+<Steps>
+
+### Close Retry Flow
+
+1. **Close Attempt** — Try to close pane via tmux command
+2. **Failure** — If close fails, mark `closePending: true`
+3. **Retry** — Next session create event triggers retry for all close-pending
+4. **Exponential Backoff** — Retry up to 3 times
+5. **Force Remove** — After max retries, force remove from tracking (pane may be zombie)
+
+</Steps>
+
+Source: `src/features/tmux-subagent/manager.ts:173-230`
+
+<Note>
+**Zombie panes:** If a pane becomes unresponsive, the manager will eventually force-remove it from tracking after 3 failed close attempts. Manual cleanup may be needed.
+</Note>
+
+## Polling Manager
+
+Background health monitoring for active sessions:
+
+<CodeGroup>
+```typescript title="Health Polling"
+// From polling-manager.ts
+export class TmuxPollingManager {
+  private pollingInterval?: ReturnType<typeof setInterval>
+  
+  startPolling(): void {
+    if (this.pollingInterval) return
+    
+    this.pollingInterval = setInterval(async () => {
+      for (const [sessionId, tracked] of this.sessions) {
+        // Check if session still exists in OpenCode
+        const status = await this.client.session.status({ path: { id: sessionId } })
+        
+        if (!status || status.data?.type === "deleted") {
+          // Session gone → close pane
+          await this.closeSessionById(sessionId)
+        }
+      }
+    }, POLL_INTERVAL_BACKGROUND_MS)  // 3 seconds
+  }
+  
+  stopPolling(): void {
+    if (this.pollingInterval) {
+      clearInterval(this.pollingInterval)
+      this.pollingInterval = undefined
+    }
+  }
+}
+```
+</CodeGroup>
+
+Source: `src/features/tmux-subagent/polling-manager.ts`
+
+## Configuration
+
+```json title="~/.config/opencode/oh-my-opencode.jsonc"
+{
+  "tmux": {
+    "enabled": true,                  // Enable tmux integration
+    "layout": "main-vertical",        // Layout type
+    "main_pane_size": "60%",          // Main pane width (percentage or absolute)
+    "main_pane_min_width": 80,        // Minimum main pane width (chars)
+    "agent_pane_min_width": 52        // Minimum agent pane width (chars)
+  }
+}
+```
+
+<Note>
+**Layout options:**
+- `main-vertical` (default): Main pane on left, agents stacked on right
+- `main-horizontal`: Main pane on top, agents stacked below
+- `tiled`: Even distribution (not recommended for agent work)
+</Note>
+
+## Troubleshooting
+
+<Tabs>
+  <Tab title="Agent Panes Not Spawning">
+    **Symptoms:** Background agents create sessions but no tmux panes appear
+    
+    **Causes:**
+    1. Not running inside tmux (`$TMUX` not set)
+    2. Window too narrow (less than min main + min agent width)
+    3. Max pane count reached
+    
+    **Debug:**
+    ```bash
+    # Check if inside tmux
+    echo $TMUX
+    
+    # Check window width
+    tmux display-message -p '#{window_width}'
+    
+    # Check deferred queue (from logs)
+    grep "deferred session queued" /tmp/oh-my-opencode.log
+    ```
+    
+    **Fix:** Resize window or close old agent panes
+  </Tab>
+  <Tab title="Zombie Panes">
+    **Symptoms:** Panes remain after session deleted, or agent can't interact
+    
+    **Causes:**
+    1. Pane process hung or unresponsive
+    2. Close command failed (window state unavailable)
+    3. Max close retries exceeded (3)
+    
+    **Fix:**
+    ```bash
+    # List all panes
+    tmux list-panes
+    
+    # Kill specific pane
+    tmux kill-pane -t 1
+    
+    # Kill all non-main panes
+    tmux kill-pane -a
+    ```
+  </Tab>
+  <Tab title="Session Not Ready Timeout">
+    **Symptoms:** `session not ready after timeout` warnings in logs
+    
+    **Causes:**
+    1. OpenCode session API slow to respond
+    2. Heavy background load
+    3. Network latency (if using remote OpenCode)
+    
+    **Impact:** Session is tracked anyway, just warning logged
+    
+    **Config:**
+    ```typescript
+    // Adjust timeout (default 10 seconds):
+    SESSION_READY_TIMEOUT_MS = 10_000
+    SESSION_READY_POLL_INTERVAL_MS = 200
+    ```
+    Source: `src/shared/tmux/constants.ts`
+  </Tab>
+</Tabs>
+
+## Layout Planning Algorithm
+
+How the system decides if a new pane fits:
+
+```typescript
+// From grid-planning.ts
+function canFitAnotherPane(
+  state: WindowState,
+  config: CapacityConfig
+): boolean {
+  const windowWidth = state.windowWidth
+  const mainPaneMinWidth = config.mainPaneMinWidth
+  const agentPaneMinWidth = config.agentPaneMinWidth
+  
+  // Calculate remaining width after main pane
+  const remainingWidth = windowWidth - mainPaneMinWidth
+  
+  // How many agent panes can fit?
+  const maxAgentPanes = Math.floor(remainingWidth / agentPaneMinWidth)
+  const currentAgentPanes = state.agentPanes.length
+  
+  return currentAgentPanes < maxAgentPanes
+}
+```
+
+Source: `src/features/tmux-subagent/grid-planning.ts`
+
+**Example:**
+- Window: 200 chars wide
+- Main min: 80 chars
+- Agent min: 52 chars
+- Remaining: 200 - 80 = 120 chars
+- Max agents: floor(120 / 52) = 2 panes
+
+## Performance Characteristics
+
+<Tabs>
+  <Tab title="Spawn Time">
+    **Cold spawn (first pane):** ~200-400ms
+    - Query window state: ~50ms
+    - Decide actions: less than 1ms (pure function)
+    - Execute split: ~100ms
+    - Wait for session ready: up to 10s (polls every 200ms)
+    
+    **Warm spawn (subsequent):** ~150-300ms
+    - No session ready wait needed
+  </Tab>
+  <Tab title="Health Polling Overhead">
+    **Interval:** 3 seconds
+    
+    **Per-session cost:** ~10-20ms
+    - Session status API call
+    
+    **10 active sessions:** ~100-200ms every 3s
+    
+    **Impact:** Negligible (less than 0.1% CPU)
+  </Tab>
+  <Tab title="Close Time">
+    **Successful close:** ~100-200ms
+    - Query state: ~50ms
+    - Execute kill-pane: ~50ms
+    - Update tracking: less than 1ms
+    
+    **Close-pending retry:** up to 9 seconds (3 retries × 3s interval)
+  </Tab>
+</Tabs>
+
+## Next Steps
+
+<CardGroup cols={2}>
+  <Card title="Background Agents" icon="layer-group" href="/features/background-agents">
+    Parallel execution with tmux panes
+  </Card>
+  <Card title="Ralph Loop" icon="repeat" href="/features/ralph-loop">
+    Self-referential execution with persistent sessions
+  </Card>
+</CardGroup>

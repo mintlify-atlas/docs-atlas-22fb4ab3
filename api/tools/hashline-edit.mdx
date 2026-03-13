@@ -1,0 +1,423 @@
+---
+title: "Hashline Edit Tool"
+description: "Hash-anchored file editing with content validation"
+---
+
+## Overview
+
+Hashline Edit is a precise file editing tool that uses hash-anchored line references (`LINE#ID` format) to prevent stale edits. Every line reference includes a content hash that is validated before applying changes.
+
+**Key Features:**
+- Hash validation prevents editing stale content
+- Three operation types: replace, append, prepend
+- Automatic indentation and formatting correction
+- Range-based edits for multi-line changes
+- File creation, deletion, and renaming
+
+## LINE#ID Format
+
+Every line reference uses the format `{line_number}#{hash_id}`:
+
+```
+42#VK| function hello() {
+```
+
+- **Line number**: 1-based line position
+- **Hash ID**: Two CID letters from `ZPMQVRWSNKTXJBYH`
+- **Content separator**: `|` separates hash from content
+
+### Hash Validation
+
+Before applying an edit:
+
+1. Recompute hash of current line content
+2. Compare with hash in `LINE#ID` reference
+3. If mismatch → reject edit (file changed since read)
+4. If match → apply edit safely
+
+## Tool Parameters
+
+<ParamField path="filePath" type="string" required>
+  Absolute path to the file to edit
+</ParamField>
+
+<ParamField path="edits" type="array" required>
+  Array of edit operations to apply. Must be empty when `delete=true`.
+</ParamField>
+
+<ParamField path="delete" type="boolean">
+  Delete the file instead of editing (requires `edits=[]`, no rename)
+</ParamField>
+
+<ParamField path="rename" type="string">
+  Rename output file path after edits (moves file, removes old path)
+</ParamField>
+
+## Edit Operations
+
+### Replace
+
+Replace a single line or range of lines.
+
+<ParamField path="op" type="string" required>
+  `"replace"`
+</ParamField>
+
+<ParamField path="pos" type="string" required>
+  Primary anchor in `LINE#ID` format
+</ParamField>
+
+<ParamField path="end" type="string">
+  Range end anchor in `LINE#ID` format (for multi-line replace)
+</ParamField>
+
+<ParamField path="lines" type="string | string[] | null" required>
+  Replacement content. Use `null` or `[]` to delete lines.
+</ParamField>
+
+**Example Usage:**
+
+<CodeGroup>
+
+```typescript Single Line Replace
+hashline_edit(
+  filePath="/workspace/src/app.ts",
+  edits=[
+    {
+      op: "replace",
+      pos: "42#VK",
+      lines: "function hello(name: string) {"
+    }
+  ]
+)
+```
+
+```typescript Range Replace
+hashline_edit(
+  filePath="/workspace/src/app.ts",
+  edits=[
+    {
+      op: "replace",
+      pos: "10#ZP",
+      end: "15#MQ",
+      lines: [
+        "function processData(input: Data) {",
+        "  const result = transform(input)",
+        "  return result",
+        "}"
+      ]
+    }
+  ]
+)
+```
+
+```typescript Delete Lines
+hashline_edit(
+  filePath="/workspace/src/app.ts",
+  edits=[
+    {
+      op: "replace",
+      pos: "42#VK",
+      end: "45#JB",
+      lines: null
+    }
+  ]
+)
+```
+
+</CodeGroup>
+
+### Append
+
+Insert content after an anchor line (or at EOF if no anchor).
+
+<ParamField path="op" type="string" required>
+  `"append"`
+</ParamField>
+
+<ParamField path="pos" type="string">
+  Anchor in `LINE#ID` format (optional for EOF append)
+</ParamField>
+
+<ParamField path="end" type="string">
+  Alternative anchor (optional)
+</ParamField>
+
+<ParamField path="lines" type="string | string[]" required>
+  Content to insert
+</ParamField>
+
+**Example Usage:**
+
+<CodeGroup>
+
+```typescript Append After Line
+hashline_edit(
+  filePath="/workspace/src/app.ts",
+  edits=[
+    {
+      op: "append",
+      pos: "42#VK",
+      lines: [
+        "  // New function",
+        "  function newHelper() {",
+        "    return true",
+        "  }"
+      ]
+    }
+  ]
+)
+```
+
+```typescript Append to EOF
+hashline_edit(
+  filePath="/workspace/src/app.ts",
+  edits=[
+    {
+      op: "append",
+      lines: ["\n// End of file"]
+    }
+  ]
+)
+```
+
+</CodeGroup>
+
+### Prepend
+
+Insert content before an anchor line (or at BOF if no anchor).
+
+<ParamField path="op" type="string" required>
+  `"prepend"`
+</ParamField>
+
+<ParamField path="pos" type="string">
+  Anchor in `LINE#ID` format (optional for BOF prepend)
+</ParamField>
+
+<ParamField path="end" type="string">
+  Alternative anchor (optional)
+</ParamField>
+
+<ParamField path="lines" type="string | string[]" required>
+  Content to insert
+</ParamField>
+
+**Example Usage:**
+
+<CodeGroup>
+
+```typescript Prepend Before Line
+hashline_edit(
+  filePath="/workspace/src/app.ts",
+  edits=[
+    {
+      op: "prepend",
+      pos: "10#ZP",
+      lines: "// Important comment"
+    }
+  ]
+)
+```
+
+```typescript Prepend to BOF
+hashline_edit(
+  filePath="/workspace/src/app.ts",
+  edits=[
+    {
+      op: "prepend",
+      lines: ["// Copyright 2026", ""]
+    }
+  ]
+)
+```
+
+</CodeGroup>
+
+## File Operations
+
+### File Creation
+
+Create a new file using unanchored append or prepend:
+
+```typescript
+hashline_edit(
+  filePath="/workspace/src/new-file.ts",
+  edits=[
+    {
+      op: "append",
+      lines: [
+        "export function hello() {",
+        "  return 'Hello'",
+        "}"
+      ]
+    }
+  ]
+)
+```
+
+<Note>
+  Only unanchored append/prepend can create missing files. Anchored operations or replace require existing files.
+</Note>
+
+### File Deletion
+
+```typescript
+hashline_edit(
+  filePath="/workspace/src/old-file.ts",
+  delete=true,
+  edits=[]
+)
+```
+
+### File Rename
+
+```typescript
+hashline_edit(
+  filePath="/workspace/src/old-name.ts",
+  rename="/workspace/src/new-name.ts",
+  edits=[]
+)
+```
+
+## Workflow
+
+1. **Read file** - Use Read tool to get content with `LINE#ID` tags
+2. **Copy tags exactly** - Never guess hash IDs
+3. **Choose smallest operation** - One logical mutation per operation
+4. **Submit edits** - All related operations in one call
+5. **Re-read if needed** - If same file needs another call
+
+## Built-in Autocorrect
+
+The following corrections happen automatically:
+
+- **Merged lines** - Auto-expanded to original line count
+- **Indentation** - Auto-restored from original lines
+- **BOM preservation** - Byte Order Mark preserved
+- **CRLF preservation** - Windows line endings preserved
+- **Diff markers** - `>>>`, `<<<`, `===` auto-stripped from content
+- **Hashline prefixes** - `LINE#ID|` auto-stripped if included
+
+<Note>
+  You do NOT need to handle these corrections manually - the tool does it automatically.
+</Note>
+
+## Error Handling
+
+### Hash Mismatch
+
+When content has changed since read:
+
+```
+>>> Hash mismatch at line 42
+Expected: 42#VK
+Current:  42#JB| function hello(name: string) {
+
+File has changed since read. Copy updated LINE#ID tags from above.
+```
+
+**Recovery:**
+
+1. Copy the updated `LINE#ID` tags from error output
+2. Re-read only if needed tags are missing
+3. Batch all edits for one file in a single call
+
+### Overlapping Ranges
+
+```
+Error: Overlapping edit ranges detected:
+  - Edit 1: 10#ZP..15#MQ
+  - Edit 2: 12#VR..18#TH
+
+Ranges must not overlap.
+```
+
+### Missing Anchor
+
+```
+Error: replace operation requires 'pos' parameter
+```
+
+## Rules (Critical)
+
+1. **Minimize scope** - One logical mutation site per operation
+2. **Preserve formatting** - Keep indentation, punctuation, line breaks
+3. **Prefer insertion** - Anchor to structural boundaries (`}`, `]`), not interior lines
+4. **No no-ops** - Replacement content must differ from current content
+5. **Touch only requested code** - Avoid incidental edits
+6. **Use exact tokens** - NEVER rewrite approximately
+7. **Copy tags exactly** - From read output or mismatch errors
+8. **NEVER guess tags** - Always read first
+9. **Anchor to structure** - Functions, classes, braces (not blank lines)
+10. **Re-read after edit** - Before issuing another call on same file
+
+## Anti-Patterns
+
+<Warning>
+  **DO NOT:**
+  
+  - Guess hash IDs
+  - Anchor to blank/whitespace lines (fragile)
+  - Include `LINE#ID|` prefix in `lines` content
+  - Include diff markers (`+`, `-`, `>>>`) in content
+  - Make no-op replacements (same content)
+  - Create overlapping edit ranges
+  - Rewrite code approximately
+</Warning>
+
+## Implementation Details
+
+### Execution Pipeline
+
+```
+hashline-edit-executor
+  → normalize-edits (validate schema)
+  → validation (verify LINE#ID hashes)
+  → edit-ordering (sort bottom-up)
+  → edit-deduplication (remove duplicates)
+  → edit-operations (apply changes)
+  → autocorrect-replacement-lines (fix formatting)
+  → hashline-edit-diff (generate diff output)
+```
+
+### Hash Computation
+
+Hashes are computed using a 2-character CID from the set `ZPMQVRWSNKTXJBYH`:
+
+```typescript
+computeLineHash("function hello() {") // → "VK"
+```
+
+### Edit Ordering
+
+Edits are automatically sorted **bottom-up** (descending line numbers) to preserve line numbers during multi-edit operations.
+
+## Output Format
+
+**Success:**
+
+```
+Edited /workspace/src/app.ts:
+
+  10#ZP- function oldName() {
+  10#JB+   function newName() {
+
+  42#VK- const x = 1
+  43#MQ- const y = 2
+  42#TH+ const result = compute()
+
+Applied 2 operations.
+```
+
+**Error:**
+
+```
+Error: Hash validation failed
+
+>>> Mismatch at line 42
+Expected: 42#VK
+Current:  42#JB| function hello() {
+
+Please re-read the file and use updated tags.
+```
