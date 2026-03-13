@@ -1,0 +1,136 @@
+{
+  "projectType": "framework",
+  "projectName": "Oh My OpenAgent",
+  "projectDescription": "Batteries-included OpenCode plugin framework with multi-agent orchestration, 46 lifecycle hooks, and enterprise-grade AI tooling",
+  "theme": "aspen",
+  "primaryColor": "#04bfde",
+  "lightColor": "#0e1517",
+  "darkColor": "#c5c5c5",
+  "navigation": {
+    "tabs": [
+      {
+        "tab": "Documentation",
+        "groups": [
+          {
+            "group": "Get Started",
+            "pages": ["introduction", "quickstart", "installation"]
+          },
+          {
+            "group": "Core Concepts",
+            "pages": [
+              "concepts/architecture",
+              "concepts/agents",
+              "concepts/orchestration",
+              "concepts/hooks",
+              "concepts/tools"
+            ]
+          },
+          {
+            "group": "Guides",
+            "pages": [
+              "guides/ultrawork",
+              "guides/configuration",
+              "guides/custom-agents",
+              "guides/custom-skills",
+              "guides/mcp-integration"
+            ]
+          },
+          {
+            "group": "Features",
+            "pages": [
+              "features/discipline-agents",
+              "features/background-agents",
+              "features/hash-anchored-edits",
+              "features/lsp-ast-tools",
+              "features/tmux-integration",
+              "features/ralph-loop"
+            ]
+          }
+        ]
+      },
+      {
+        "tab": "API Reference",
+        "groups": [
+          {
+            "group": "Agents",
+            "pages": [
+              "api/agents/sisyphus",
+              "api/agents/hephaestus",
+              "api/agents/prometheus",
+              "api/agents/oracle",
+              "api/agents/librarian"
+            ]
+          },
+          {
+            "group": "Hooks",
+            "pages": [
+              "api/hooks/session-hooks",
+              "api/hooks/tool-guard-hooks",
+              "api/hooks/transform-hooks",
+              "api/hooks/continuation-hooks"
+            ]
+          },
+          {
+            "group": "Tools",
+            "pages": [
+              "api/tools/lsp",
+              "api/tools/ast-grep",
+              "api/tools/hashline-edit",
+              "api/tools/background-task",
+              "api/tools/delegate-task"
+            ]
+          },
+          {
+            "group": "Configuration",
+            "pages": [
+              "api/config/schema",
+              "api/config/agents",
+              "api/config/categories",
+              "api/config/mcps"
+            ]
+          }
+        ]
+      },
+      {
+        "tab": "CLI",
+        "groups": [
+          {
+            "group": "Commands",
+            "pages": [
+              "cli/install",
+              "cli/run",
+              "cli/doctor",
+              "cli/mcp-oauth"
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  "keyFeatures": [
+    "Multi-agent orchestration with 11 specialized agents",
+    "46 lifecycle hooks for session, tool guards, transforms, and continuations",
+    "26 built-in tools including LSP, AST-Grep, Tmux integration",
+    "Hash-anchored edit tool with content validation",
+    "Background agent execution with parallel task management",
+    "Built-in MCPs for web search, docs, and GitHub search",
+    "Skill-embedded MCP system",
+    "Claude Code full compatibility",
+    "Ultrawork mode for autonomous completion",
+    "Ralph Loop for self-referential execution"
+  ],
+  "publicApiSurface": [
+    "OhMyOpenCodePlugin - Main plugin export",
+    "OhMyOpenCodeConfig - Configuration interface",
+    "AgentName - Agent identifier type",
+    "AgentOverrideConfig - Agent configuration type",
+    "HookName - Hook identifier type",
+    "McpName - MCP identifier type",
+    "BuiltinCommandName - Command identifier type",
+    "ConfigLoadError - Config error type",
+    "oh-my-opencode install - CLI installation command",
+    "oh-my-opencode run - CLI run command",
+    "oh-my-opencode doctor - CLI diagnostics command",
+    "oh-my-opencode mcp-oauth - CLI OAuth setup command"
+  ]
+}
